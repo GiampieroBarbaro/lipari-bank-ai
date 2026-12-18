@@ -1,15 +1,38 @@
 # src/config.py — la configurazione: se manca qualcosa, il progetto non parte e dice cosa
+import ipaddress
 import sys
 from typing import Literal
+from urllib.parse import urlsplit
 
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from src.sviluppo import SEGRETI_DI_SVILUPPO
+
+
+def _in_produzione(info: ValidationInfo) -> bool:
+    # environment è dichiarato prima dei campi controllati, quindi è già validato qui
+    return info.data.get("environment") == "production"
+
+
+def _host_locale(host: str | None) -> bool:
+    """localhost, un loopback (127.x, ::1), 0.0.0.0, o nessun host: va bene solo in sviluppo."""
+    if not host or host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        indirizzo = ipaddress.ip_address(host)
+    except ValueError:
+        return False  # un nome, non un indirizzo
+    return indirizzo.is_loopback or indirizzo.is_unspecified
 
 
 class Settings(BaseSettings):
     """La configurazione del progetto, letta dall'ambiente e dal file `.env`."""
 
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    # hide_input_in_errors: un errore su JWT_SECRET o DATABASE_URL non riporta il valore letto
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", extra="ignore", hide_input_in_errors=True
+    )
 
     app_name: str = "LipariBank AI"
     environment: Literal["development", "test", "production"] = "development"
@@ -34,6 +57,33 @@ class Settings(BaseSettings):
     default_model: str = "gpt-4o-mini"
     embedding_model: str = "text-embedding-3-small"
     max_tokens_per_request: int = 2000
+
+    # --- regole che valgono solo con ENVIRONMENT=production -----------------------------------
+    # Sono validatori di campo, non di modello: l'errore porta il nome della variabile, e
+    # spiega() lo mostra come gli altri. Falliscono tutti insieme, in un solo avvio.
+
+    @field_validator("debug")
+    @classmethod
+    def _debug_spento_in_produzione(cls, valore: bool, info: ValidationInfo) -> bool:
+        if valore and _in_produzione(info):
+            raise ValueError("in produzione DEBUG deve essere false")
+        return valore
+
+    @field_validator("database_url")
+    @classmethod
+    def _database_non_locale_in_produzione(cls, valore: str, info: ValidationInfo) -> str:
+        host = urlsplit(valore).hostname
+        if _in_produzione(info) and _host_locale(host):
+            # l'host sì, la stringa no: contiene la password del database
+            raise ValueError(f"in produzione il database non può stare su {host or 'host vuoto'}")
+        return valore
+
+    @field_validator("jwt_secret")
+    @classmethod
+    def _segreto_vero_in_produzione(cls, valore: str, info: ValidationInfo) -> str:
+        if _in_produzione(info) and valore in SEGRETI_DI_SVILUPPO:
+            raise ValueError("in produzione JWT_SECRET non può essere il segreto dei test")
+        return valore
 
 
 def spiega(errore: ValidationError) -> str:
