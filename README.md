@@ -5,7 +5,9 @@ una sonda `/health` che dice in quale ambiente gira e quali credenziali ci sono,
 
 ## Da zero, in quattro passi
 
-Serve solo **uv** (gestisce anche Python). Se non c'è:
+Servono **git** e **uv** (uv gestisce anche Python: non serve installarlo a parte).
+Controlla con `git --version` e `uv --version`. Se git manca: <https://git-scm.com/downloads>.
+Se uv manca:
 
 ```powershell
 # Windows (PowerShell)
@@ -18,7 +20,7 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 
 **1. Clona e installa** (Python 3.12 lo scarica uv, la versione è fissata in `.python-version`):
 ```powershell
-git clone <URL-del-repository> lipari-bank-ai
+git clone https://github.com/UTENTE/REPOSITORY.git lipari-bank-ai
 cd lipari-bank-ai
 uv sync --locked
 ```
@@ -49,7 +51,9 @@ uv run uvicorn src.main:app --reload
 ```
 Deve comparire `Application startup complete.`
 
-**4. Verifica**, da un secondo terminale:
+Il terminale resta occupato dal server: lascialo aperto.
+
+**4. Verifica**, da un secondo terminale (va bene qualsiasi cartella):
 ```powershell
 curl.exe localhost:8000/health     # su Linux/Mac: curl localhost:8000/health
 ```
@@ -60,6 +64,8 @@ curl.exe localhost:8000/health     # su Linux/Mac: curl localhost:8000/health
 La documentazione delle API è su <http://localhost:8000/docs>.
 
 ## Controlli
+
+Dalla cartella del progetto (`cd lipari-bank-ai`), anche con il server fermo:
 
 ```powershell
 uv run ruff check .
@@ -88,10 +94,18 @@ i file resta vivo dopo l'errore, e non legge le modifiche al `.env`.
 
 ## Prova della ricostruzione
 
-Ho cancellato `.venv`, chiuso tutto e rifatto il progetto seguendo solo questo README.
+**Lettura alla lettera** (fatta con l'assistente nel ruolo di collega appena arrivato, senza
+eseguire i comandi): il primo blocco era **prima del passo 1**. Il README diceva «serve solo uv»,
+ma il primo comando è `git clone`, e su una macchina pulita git può mancare; subito dopo, il
+comando conteneva `<URL-del-repository>` invece dell'indirizzo vero. Corretti tutti e due, insieme
+a due punti minori: non era detto che il terminale del server resta occupato, né da quale cartella
+lanciare i controlli.
 
-- **Tempo:** DA COMPILARE (es. 6 minuti e 40 secondi)
-- **Primo punto in cui mi sono bloccato:** DA COMPILARE (es. «al passo 2 non era scritto che…»)
+**Ricostruzione vera:** ho cancellato `.venv`, clonato il ramo in una cartella nuova e rifatto
+tutto seguendo solo questo README.
+
+- **Tempo:** DA COMPILARE
+- **Primo punto in cui mi sono bloccato:** DA COMPILARE
 
 ## Decisione: dove stanno ruff, mypy e pytest
 
