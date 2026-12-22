@@ -1,9 +1,10 @@
 # src/config.py — la configurazione: se manca qualcosa, il progetto non parte e dice cosa
+import re
 import sys
 from typing import Literal
 
 from pydantic import Field, ValidationError
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, SettingsConfigDict, SettingsError
 
 
 class Settings(BaseSettings):
@@ -34,6 +35,7 @@ class Settings(BaseSettings):
     default_model: str = "gpt-4o-mini"
     embedding_model: str = "text-embedding-3-small"
     max_tokens_per_request: int = 2000
+    cors_origins: list[str] = ["http://localhost:5173"]
 
 
 def spiega(errore: ValidationError) -> str:
@@ -56,6 +58,15 @@ def carica() -> Settings:
         # SystemExit con un testo: il messaggio va su stderr e il processo esce con codice 1,
         # senza un traceback che parla d'altro
         sys.exit(spiega(e))
+    except SettingsError as e:
+        # un valore che non si riesce nemmeno a leggere, come una lista scritta senza JSON
+        trovato = re.search(r'field "(\w+)"', str(e))
+        nome = trovato.group(1).upper() if trovato else "una variabile"
+        sys.exit(
+            "Configurazione non valida: il progetto non parte.\n"
+            f"  - {nome}: valore non leggibile. Una lista si scrive in JSON, per esempio "
+            '["http://localhost:5173"].'
+        )
 
 
 settings = carica()  # qui, in avvio: se manca qualcosa, il processo si ferma e dice cosa
