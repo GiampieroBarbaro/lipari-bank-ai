@@ -37,3 +37,14 @@ class LLMProviderError(AppError):
 class InvalidFileError(AppError):
     def __init__(self, message: str) -> None:
         super().__init__(422, "INVALID_FILE", message)
+
+
+class IdempotencyConflictError(AppError):
+    """La stessa Idempotency-Key con un file diverso: quale dei due voleva il chiamante?"""
+
+    def __init__(self) -> None:
+        super().__init__(
+            409,
+            "IDEMPOTENCY_CONFLICT",
+            "Questa Idempotency-Key è già stata usata per un file diverso: usane una nuova",
+        )
