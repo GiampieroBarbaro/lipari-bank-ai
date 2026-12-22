@@ -131,8 +131,30 @@ la stessa chiave con un file diverso: 409, e il conto non si muove.
    ramo, che sono le righe vere; la chiave riusata per un altro file passa da accettata a 409.
 
 **Modifiche fuori dal file della strada:** `IdempotencyConflictError` in `src/exceptions.py`;
-l'endpoint riceve il registro con `Depends(get_registro)`, così i test usano un registro vuoto;
-`responses={409: ...}` documenta il conflitto in `/docs`.
+l'endpoint riceve il registro con `Depends(get_registro)`, così i test usano un registro vuoto.
+
+## Bonus — gli esempi in Swagger
+
+`POST /api/ai/movements/import` dichiara con `responses={...}` un esempio per ogni risposta:
+**200** (righe importate e problemi con il numero di riga), **409** (`IDEMPOTENCY_CONFLICT`) e
+**422** (`INVALID_FILE`), gli ultimi due nella busta unica. Si vedono su
+<http://localhost:8000/docs>, aprendo l'endpoint, nella sezione «Responses».
+Sono documentazione: le risposte vere le producono il servizio e gli handler, e gli esempi sono
+copiati da risposte reali delle prove.
+
+## La demo di due minuti
+
+1. **Il file caricato e il conto che torna:**
+   `curl.exe -si -X POST localhost:8000/api/ai/movements/import -H "Idempotency-Key: ops-2026-12-22" -F "file=@prove/estratto-200.csv"`
+   → `imported_count: 193`, sette problemi.
+2. **Una riga sbagliata segnalata col suo numero:** nella stessa risposta, `{"row": 31,
+   "reason": "amount: Input should be greater than 0"}`; aprendo `prove/estratto-200.csv`,
+   la riga 31 ha l'importo `-1`.
+3. **Lo stesso file di nuovo:** stesso comando, stessa risposta, con `idempotent-replayed: true`.
+   Niente è entrato due volte.
+4. **La stessa richiesta dal browser:** <http://localhost:5173> (servita con
+   `uv run python -m http.server 5173 --directory client`), «Classifica» → `200` con `UTILITIES`.
+5. **Un file sbagliato non fa cadere niente:** `-F "file=@prove/vuoto.csv"` → `422 INVALID_FILE`.
 
 ## Revisione del codice scritto con l'AI
 

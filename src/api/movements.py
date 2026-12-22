@@ -9,6 +9,58 @@ from src.types.movements import ImportResult
 
 router = APIRouter(prefix="/api/ai", tags=["Movements"])
 
+# Gli esempi che /docs mostra per ogni risposta: chi userà l'API li legge prima di leggere te.
+# Sono documentazione, non comportamento: le risposte vere le producono il servizio e gli handler.
+ESEMPI: dict[int | str, dict[str, object]] = {
+    200: {
+        "description": "Righe importate e righe scartate, ognuna con il suo numero nel file",
+        "content": {
+            "application/json": {
+                "example": {
+                    "imported_count": 193,
+                    "problems": [
+                        {"row": 2, "reason": "amount: Input should be greater than 0"},
+                        {"row": 45, "reason": "date: Value error, la data va scritta AAAA-MM-GG"},
+                    ],
+                }
+            }
+        },
+    },
+    409: {
+        "model": ErrorResponse,
+        "description": "La stessa Idempotency-Key è già stata usata per un file diverso",
+        "content": {
+            "application/json": {
+                "example": {
+                    "timestamp": "2026-12-22T13:24:51Z",
+                    "status": 409,
+                    "error": "IDEMPOTENCY_CONFLICT",
+                    "message": "Questa Idempotency-Key è già stata usata per un file diverso: "
+                    "usane una nuova",
+                    "path": "/api/ai/movements/import",
+                    "details": None,
+                }
+            }
+        },
+    },
+    422: {
+        "model": ErrorResponse,
+        "description": "File vuoto, non CSV o con l'intestazione sbagliata; oppure file mancante",
+        "content": {
+            "application/json": {
+                "example": {
+                    "timestamp": "2026-12-22T13:15:27Z",
+                    "status": 422,
+                    "error": "INVALID_FILE",
+                    "message": "Il file è vuoto",
+                    "path": "/api/ai/movements/import",
+                    "details": None,
+                }
+            }
+        },
+    },
+}
+
 
 @router.post(
     "/movements/import",
@@ -19,7 +71,7 @@ router = APIRouter(prefix="/api/ai", tags=["Movements"])
         "Lo stesso file caricato di nuovo (stessa Idempotency-Key, o stesso contenuto) non "
         "importa niente: restituisce l'esito della prima volta con Idempotent-Replayed: true."
     ),
-    responses={409: {"model": ErrorResponse, "description": "Idempotency-Key già usata"}},
+    responses=ESEMPI,
 )
 async def import_movements(
     file: UploadFile,
