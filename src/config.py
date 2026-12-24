@@ -1,6 +1,7 @@
 # src/config.py — la configurazione: se manca qualcosa, il progetto non parte e dice cosa
 import re
 import sys
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import Field, ValidationError
@@ -36,6 +37,7 @@ class Settings(BaseSettings):
     embedding_model: str = "text-embedding-3-small"
     max_tokens_per_request: int = 2000
     cors_origins: list[str] = ["http://localhost:5173"]
+    daily_budget_eur: Decimal = Decimal("5.00")  # il tetto di spesa del modello, al giorno
 
 
 def spiega(errore: ValidationError) -> str:
