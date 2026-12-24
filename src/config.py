@@ -38,6 +38,11 @@ class Settings(BaseSettings):
     max_tokens_per_request: int = 2000
     cors_origins: list[str] = ["http://localhost:5173"]
     daily_budget_eur: Decimal = Decimal("5.00")  # il tetto di spesa del modello, al giorno
+    # il tetto di ogni operatore: uno che esagera si ferma da solo, senza spegnere gli altri
+    user_daily_budget_eur: Decimal = Decimal("1.00")
+    # quanto si prenota prima di una domanda alla chat: il caso peggiore con gpt-4o-mini, tre
+    # giri da 8000 token in entrata e 500 in uscita, è circa 0.0042. Con gpt-4o va alzato.
+    chat_reservation_eur: Decimal = Decimal("0.01")
 
 
 def spiega(errore: ValidationError) -> str:

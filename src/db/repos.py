@@ -2,11 +2,12 @@
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from src.db.models import Account, ChatMessage, ChatSession, Customer, Movement
+from src.db.models import Account, ChatMessage, ChatSession, Customer, DailySpend, Movement
 
 
 class ChatRepository:
@@ -183,3 +184,45 @@ class MovementRepository:
             .order_by(mese)
         )
         return list((await self.session.execute(stmt)).all())
+
+
+# ---- il registro della spesa: ogni scrittura è una sola istruzione, controllo compreso
+
+
+class SpendRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    async def reserve(self, day: date, user_id: str, amount: Decimal, cap: Decimal) -> bool:
+        """Prenota amount sulla riga, solo se speso + in volo + amount resta entro il tetto.
+
+        Il controllo sta nella stessa istruzione che scrive: Postgres blocca la riga, e chi
+        arriva dopo rilegge il valore aggiornato prima di valutare il WHERE. La prima prenotazione
+        del giorno crea la riga: ON CONFLICT rende atomica anche quella.
+        """
+        if amount > cap:  # l'INSERT della riga nuova non passa dal WHERE: il caso si chiude qui
+            return False
+        nuova = insert(DailySpend).values(
+            day=day, user_id=user_id, spent_eur=Decimal("0"), reserved_eur=amount
+        )
+        prenota = nuova.on_conflict_do_update(
+            index_elements=[DailySpend.day, DailySpend.user_id],
+            set_={"reserved_eur": DailySpend.reserved_eur + nuova.excluded.reserved_eur},
+            where=DailySpend.spent_eur + DailySpend.reserved_eur + nuova.excluded.reserved_eur
+            <= cap,
+        ).returning(DailySpend.reserved_eur)
+        return await self.session.scalar(prenota) is not None
+
+    async def settle(self, day: date, user_id: str, reserved: Decimal, spent: Decimal) -> None:
+        """Toglie la prenotazione e aggiunge la spesa vera (zero, se la richiesta è fallita)."""
+        await self.session.execute(
+            update(DailySpend)
+            .where(DailySpend.day == day, DailySpend.user_id == user_id)
+            .values(
+                reserved_eur=DailySpend.reserved_eur - reserved,
+                spent_eur=DailySpend.spent_eur + spent,
+            )
+        )
+
+    async def of_day(self, day: date, user_id: str) -> DailySpend | None:
+        return await self.session.get(DailySpend, (day, user_id), populate_existing=True)

@@ -28,6 +28,18 @@ class RateLimitError(AppError):
         self.retry_after = retry_after_seconds
 
 
+class BudgetExceededError(RateLimitError):
+    """Il tetto del giorno: dell'operatore, o del servizio intero. Sempre un 429 RATE_LIMIT."""
+
+    def __init__(self, livello: str, retry_after_seconds: int) -> None:
+        super().__init__(retry_after_seconds)
+        self.livello = livello  # "operatore" | "servizio"
+        self.message = (
+            f"Tetto di spesa giornaliero del {livello} raggiunto. "
+            f"Riprova fra {retry_after_seconds} secondi"
+        )
+
+
 class LLMProviderError(AppError):
     def __init__(self, provider: str, original: str) -> None:
         super().__init__(502, "LLM_PROVIDER_ERROR", f"Il fornitore {provider} non risponde")

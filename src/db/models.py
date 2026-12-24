@@ -74,3 +74,22 @@ class Movement(Base):
     booking_date: Mapped[date] = mapped_column(Date)  # la data contabile
     description: Mapped[str] = mapped_column(String(200))
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))  # negativo = uscita
+
+
+# ---- la spesa del modello, per giorno: una riga per operatore e una per tutto il servizio
+
+
+class DailySpend(Base):
+    """Il registro del tetto. La riga con user_id "*" è il servizio intero.
+
+    reserved_eur è la spesa in volo (prenotata e non ancora saldata), spent_eur quella confermata:
+    il tetto si controlla sulla loro somma, così due richieste contemporanee non vedono la stessa
+    disponibilità.
+    """
+
+    __tablename__ = "daily_spend"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    spent_eur: Mapped[Decimal] = mapped_column(Numeric(12, 6), default=Decimal("0"))
+    reserved_eur: Mapped[Decimal] = mapped_column(Numeric(12, 6), default=Decimal("0"))

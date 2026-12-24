@@ -25,7 +25,14 @@ def get_chat_service(
     session: Annotated[AsyncSession, Depends(get_db)],
     llm: Annotated[LLMProvider, Depends(get_llm_provider)],
 ) -> ChatService:
-    return ChatService(session, llm, SYSTEM_PROMPT, settings.daily_budget_eur)
+    return ChatService(
+        session,
+        llm,
+        SYSTEM_PROMPT,
+        settings.daily_budget_eur,
+        settings.user_daily_budget_eur,
+        settings.chat_reservation_eur,
+    )
 
 
 @router.post("/chat", response_model=ChatResponse)
