@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.session import get_db
 from src.services.account_service import AccountService
-from src.types.accounts import MovementOut, Spending
+from src.types.accounts import MovementBooked, MovementIn, MovementOut, Spending
 
 router = APIRouter(prefix="/api/ai/accounts", tags=["Accounts"])
 
@@ -36,3 +36,13 @@ async def spending(
     session: Annotated[AsyncSession, Depends(get_db)],
 ) -> Spending:
     return await AccountService(session).spending(OPERATORE, account_id, date_from, date_to)
+
+
+@router.post("/{account_id}/movements", response_model=MovementBooked, status_code=201)
+async def book_movement(
+    account_id: str,
+    dati: MovementIn,
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> MovementBooked:
+    """Strada 2: registra un movimento e aggiorna il saldo del conto, tutto o niente."""
+    return await AccountService(session).book_movement(OPERATORE, account_id, dati)

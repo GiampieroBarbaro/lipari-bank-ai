@@ -2,7 +2,7 @@
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -112,10 +112,43 @@ class AccountRepository:
         )
         return list((await self.session.scalars(stmt)).all())
 
+    async def add_to_balance(
+        self, username: str, account_id: str, amount: Decimal
+    ) -> Decimal | None:
+        """Somma l'importo al saldo, solo su un conto del portafoglio. Il nuovo saldo, o None.
+
+        Strada 2. Un UPDATE solo, `balance = balance + :importo`: il database legge e scrive il
+        saldo nello stesso istante, quindi due movimenti contemporanei non si perdono a vicenda
+        (leggere il saldo in Python e riscriverlo li perderebbe). Il filtro per portafoglio sta
+        nella WHERE, come in ogni lettura. Nessun commit: lo decide chi conosce l'operazione.
+        """
+        stmt = (
+            update(Account)
+            .where(
+                Account.id == account_id,
+                Account.customer_id.in_(select(Customer.id).where(Customer.operator == username)),
+            )
+            .values(balance=Account.balance + amount)
+            .returning(Account.balance)
+            .execution_options(synchronize_session=False)
+        )
+        return await self.session.scalar(stmt)
+
 
 class MovementRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
+
+    async def add(
+        self, account_id: str, booking_date: date, description: str, amount: Decimal
+    ) -> Movement:
+        """Strada 2: un movimento nuovo. Il flush gli dà l'id; il commit non è affar suo."""
+        movimento = Movement(
+            account_id=account_id, booking_date=booking_date, description=description, amount=amount
+        )
+        self.session.add(movimento)
+        await self.session.flush()
+        return movimento
 
     async def recent(self, username: str, account_id: str, limite: int) -> list[Movement]:
         """Gli ultimi movimenti di un conto del portafoglio, dal più recente."""
