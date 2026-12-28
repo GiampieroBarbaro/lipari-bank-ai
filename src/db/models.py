@@ -99,3 +99,23 @@ class DocumentChunk(Base):
     content: Mapped[str] = mapped_column(Text)
     embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIM))
     chunk_metadata: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)
+    # server_default: nella migration, le righe che ci sono già ricevono "public"
+    visibility: Mapped[str] = mapped_column(
+        String(32), default="public", server_default="public", index=True
+    )
+
+
+# ---- chi usa il sistema: gli utenti, con il loro ruolo
+
+
+class AppUser(Base):
+    __tablename__ = "app_users"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
+    username: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    full_name: Mapped[str] = mapped_column(String(128))
+    password_hash: Mapped[str] = mapped_column(String(255))
+    role: Mapped[str] = mapped_column(String(32), default="operator")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC)
+    )

@@ -1,4 +1,6 @@
 # src/types/advice.py — il contratto dell'advisor e dell'ingestione
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -6,6 +8,7 @@ class IngestRequest(BaseModel):
     document_id: str = Field(..., max_length=100)
     content: str = Field(..., min_length=10)
     metadata: dict[str, str] | None = None
+    visibility: Literal["public", "internal", "risk_only", "compliance_only"] = "public"
 
 
 class IngestResponse(BaseModel):
@@ -28,4 +31,5 @@ class AdviceResponse(BaseModel):
     answer: str
     citations: list[Citation]
     tokens_used: int
-    cost_eur: float
+    cost_eur: float  # la sola generazione: la riscrittura non è contata
+    rewritten_query: str | None = None  # cosa è stato cercato al posto della domanda
