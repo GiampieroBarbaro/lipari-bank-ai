@@ -14,6 +14,12 @@ os.environ["DATABASE_URL"] = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+asyncpg://lipari:lipari@localhost:5432/lipari_ai_test"
 )
 os.environ.setdefault("JWT_SECRET", "segreto-dei-test-lungo-almeno-trentadue-caratteri")
+# I modelli dei test non vengono dal .env di chi li lancia: con LLM_BASE_URL di Ollama nel .env, la
+# factory parlava con il modello locale e due test della G4 cadevano. Come DATABASE_URL, si fissano
+# qui, senza setdefault: l'ambiente vince sul file .env.
+os.environ["LLM_BASE_URL"] = ""
+os.environ["DEFAULT_MODEL"] = "gpt-4o-mini"
+os.environ["EMBEDDING_MODEL"] = "text-embedding-3-small"
 
 
 @pytest.fixture(scope="session", autouse=True)

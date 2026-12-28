@@ -64,7 +64,8 @@ class RAGService:
         citazione, senza chiamare il modello.
         """
         vettore = await self.embedder.embed_one(req.question)
-        passaggi = await self.retrieval.search(vettore)
+        # strada 2: i codici esatti della domanda entrano nel recupero accanto alla vicinanza
+        passaggi = await self.retrieval.search_ibrida(req.question, vettore)
         if not passaggi:
             return AdviceResponse(answer=RIFIUTO, citations=[], tokens_used=0, cost_eur=0.0)
 
@@ -78,9 +79,13 @@ class RAGService:
             ]
         )
         rifiuto = RIFIUTO in risposta.content  # il modello ha detto che non c'è: niente fonti
+        fonti = [] if rifiuto else citazioni(risposta.content, passaggi)
+        # Una risposta che non cita niente non si può verificare: la regola del prompt è stata
+        # ignorata, e sopra non c'è niente che dica da dove viene. Esce il rifiuto, non il testo.
+        senza_fonti = not rifiuto and not fonti
         return AdviceResponse(
-            answer=risposta.content,
-            citations=[] if rifiuto else citazioni(risposta.content, passaggi),
+            answer=RIFIUTO if senza_fonti else risposta.content,
+            citations=fonti,
             tokens_used=risposta.tokens_used,
             cost_eur=float(risposta.cost_eur),
         )

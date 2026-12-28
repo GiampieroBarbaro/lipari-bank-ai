@@ -4,7 +4,19 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import JSON, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text
+from sqlalchemy import (
+    JSON,
+    Computed,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+)
+from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.config import EMBEDDING_DIM
@@ -91,6 +103,8 @@ class DocumentChunk(Base):
             postgresql_using="hnsw",
             postgresql_ops={"embedding": "vector_cosine_ops"},
         ),
+        # strada 2: l'indice delle parole, per i codici che la ricerca vettoriale perde
+        Index("ix_document_chunks_ricerca", "ricerca", postgresql_using="gin"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=gen_uuid)
@@ -99,3 +113,8 @@ class DocumentChunk(Base):
     content: Mapped[str] = mapped_column(Text)
     embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIM))
     chunk_metadata: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)
+    # calcolata da Postgres a ogni scrittura: il codice non la scrive e non può dimenticarla.
+    # "simple" e non "italian": niente radici e niente parole vuote, i codici restano interi
+    ricerca: Mapped[str] = mapped_column(
+        TSVECTOR, Computed("to_tsvector('simple', content)", persisted=True)
+    )
