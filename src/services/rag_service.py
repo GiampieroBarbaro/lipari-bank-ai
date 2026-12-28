@@ -10,7 +10,7 @@ from decimal import Decimal
 
 from src.auth.deps import UserContext
 from src.config import settings
-from src.exceptions import LLMProviderError
+from src.exceptions import AppError, LLMProviderError
 from src.llm.client import LLMProvider
 from src.llm.embedding_client import EmbeddingClient
 from src.llm.rewriter import QueryRewriter
@@ -73,6 +73,28 @@ class Fasi:
         )
 
 
+@dataclass(frozen=True)
+class TettiFasi:
+    """Strada 4: quanto può durare ogni fase, retry dell'SDK compresi. None = nessun tetto.
+
+    La generazione ha il suo, TIMEOUT_GENERAZIONE_S, che c'era già. La somma dei tetti è il tempo
+    peggiore di una risposta: è il numero da dare al cliente, non il timeout dell'SDK per tre.
+    """
+
+    riscrittura_s: float | None = None
+    embedding_s: float | None = None
+    recupero_s: float | None = None
+
+    @classmethod
+    def da_configurazione(cls) -> "TettiFasi":
+        return cls(
+            settings.rewrite_timeout_s, settings.embedding_timeout_s, settings.retrieval_timeout_s
+        )
+
+
+SENZA_TETTI = TettiFasi()  # il comportamento del cancello: decidono il timeout e i retry dell'SDK
+
+
 @dataclass
 class Generazione:
     """Cosa esce dalla generazione. Quando il modello non si chiama, zero è il costo vero."""
@@ -104,7 +126,9 @@ class RAGService:
         llm: LLMProvider,
         rewriter: QueryRewriter,
         prompt: str,
+        tetti: TettiFasi | None = None,
     ) -> None:
+        self.tetti = tetti if tetti is not None else TettiFasi.da_configurazione()
         self.retrieval = retrieval
         self.embedder = embedder
         self.llm = llm
@@ -117,15 +141,37 @@ class RAGService:
 
     async def advise(self, question: str, user: UserContext) -> AdviceResponse:
         fasi = Fasi()
+        saltate: list[str] = []
 
         with _cronometro(fasi, "rewrite_ms"):
-            search_query = await self.rewriter.rewrite_cached(question)
+            try:
+                # facoltativa: fuori tempo si cerca con la domanda com'è, e lo si dice
+                async with asyncio.timeout(self.tetti.riscrittura_s):
+                    search_query, saltata = await self.rewriter.rewrite_con_esito(question)
+                if saltata:  # modello in errore o guardia che scarta: si dice anche questo
+                    saltate.append("riscrittura")
+            except TimeoutError:
+                tetto = self.tetti.riscrittura_s
+                logger.warning("riscrittura_fuori_tempo", extra={"tetto_s": tetto})
+                search_query = question  # e la cache resta vuota: la prossima volta si riprova
+                saltate.append("riscrittura")
 
         with _cronometro(fasi, "embedding_ms"):
-            query_vec = await self.embedder.embed_one(search_query)
+            try:
+                # indispensabile: senza vettore non si cerca. Fuori tempo è un 502, subito
+                async with asyncio.timeout(self.tetti.embedding_s):
+                    query_vec = await self.embedder.embed_one(search_query)
+            except TimeoutError as e:
+                logger.warning("embedding_fuori_tempo", extra={"tetto_s": self.tetti.embedding_s})
+                raise LLMProviderError("embedding", "fuori tempo") from e
 
         with _cronometro(fasi, "retrieval_ms"):
-            chunks = await self.retrieval.search_for_user(query_vec, user.role)
+            try:
+                async with asyncio.timeout(self.tetti.recupero_s):
+                    chunks = await self.retrieval.search_for_user(query_vec, user.role)
+            except TimeoutError as e:
+                logger.warning("recupero_fuori_tempo", extra={"tetto_s": self.tetti.recupero_s})
+                raise AppError(503, "RETRIEVAL_TIMEOUT", "Ricerca nei documenti fuori tempo") from e
 
         if chunks:
             with _cronometro(fasi, "prompt_ms"):
@@ -143,6 +189,8 @@ class RAGService:
             # il rifiuto: niente sopra la soglia, e il modello non si chiama
             gen = Generazione(RIFIUTO)
         fasi.used_fallback = gen.degradata
+        if gen.degradata:
+            saltate.append("generazione")
 
         logger.info(
             "advice_completata",
@@ -153,6 +201,7 @@ class RAGService:
                 "chunk_ids": [r.chunk_id for r in chunks],  # gli id, mai il testo
                 **asdict(fasi),
                 "total_ms": fasi.total_ms,
+                "fasi_saltate": saltate,
             },
         )
         return AdviceResponse(
@@ -161,6 +210,7 @@ class RAGService:
             tokens_used=gen.tokens_used,
             cost_eur=float(gen.cost_eur),
             rewritten_query=search_query,
+            fasi_saltate=saltate,
         )
 
     async def _generate_or_degrade(

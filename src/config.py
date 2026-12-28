@@ -42,6 +42,11 @@ class Settings(BaseSettings):
     # (http://localhost:11434/v1), sostituisce OpenAI per la chat e per gli embedding
     llm_base_url: str = ""
     llm_timeout_s: float = 20.0  # un modello locale su CPU può chiedere un minuto
+    # strada 4 della G6: il tetto di ogni fase di /advice, retry dell'SDK compresi. La somma
+    # (2 + 5 + 3 + 10 = 20 secondi) è il tempo peggiore di una risposta: lo SLA
+    rewrite_timeout_s: float = 2.0  # facoltativa: se scade si cerca con la domanda originale
+    embedding_timeout_s: float = 5.0  # indispensabile: se scade, 502 subito
+    retrieval_timeout_s: float = 3.0  # indispensabile: se scade, 503 subito
 
 
 # La dimensione dei vettori è dello schema, non dell'ambiente: cambiarla vuol dire una migration

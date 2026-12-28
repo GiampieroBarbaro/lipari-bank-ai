@@ -51,13 +51,22 @@ class QueryRewriter:
 
     async def rewrite_cached(self, question: str) -> str:
         """Come rewrite, ma la stessa domanda si riscrive una volta sola."""
+        return (await self.rewrite_con_esito(question))[0]
+
+    async def rewrite_con_esito(self, question: str) -> tuple[str, bool]:
+        """Come rewrite_cached, e dice se la riscrittura è stata saltata.
+
+        Strada 4: il ripiego sull'originale era invisibile a chi chiama. Un guasto del modello
+        o una riscrittura scartata ora tornano come (domanda originale, True), così il servizio
+        lo può dichiarare nella risposta. Spento non è saltato: è una scelta.
+        """
         if not self.enabled:
-            return question
+            return question, False
         key = f"rewrite:{hashlib.sha256(question.encode()).hexdigest()}"
         if (cached := self._cache.get(key)) is not None:
-            return cached
+            return cached, False
         riscritta = await self._riscrivi(question, None)
         if riscritta is None:
-            return question  # il ripiego non va in cache: la prossima volta si riprova
+            return question, True  # il ripiego non va in cache: la prossima volta si riprova
         self._cache[key] = riscritta
-        return riscritta
+        return riscritta, False

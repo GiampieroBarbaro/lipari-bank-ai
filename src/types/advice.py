@@ -33,3 +33,5 @@ class AdviceResponse(BaseModel):
     tokens_used: int
     cost_eur: float  # la sola generazione: la riscrittura non è contata
     rewritten_query: str | None = None  # cosa è stato cercato al posto della domanda
+    # strada 4: le fasi saltate perché fuori tempo. Una degradazione si dichiara, non si nasconde
+    fasi_saltate: list[str] = []
