@@ -1,0 +1,12 @@
+{"id": "r01", "domanda": "Quanto costa un bonifico SEPA allo sportello?", "documento": "commissioni_bonifico", "tipo": "prosa"}
+{"id": "r02", "domanda": "Quanto tempo ci vuole per un bonifico verso un paese fuori area SEPA?", "documento": "commissioni_bonifico", "tipo": "prosa"}
+{"id": "r03", "domanda": "Il canone del conto è gratis per i giovani?", "documento": "regolamento_conti", "tipo": "prosa"}
+{"id": "r04", "domanda": "Cosa succede se vado oltre il fido?", "documento": "regolamento_conti", "tipo": "prosa"}
+{"id": "r05", "domanda": "Qual è il tasso del rimborso rateale della carta di credito?", "documento": "condizioni_carta_credito", "tipo": "prosa"}
+{"id": "r06", "domanda": "Quanto costa pagare in dollari con la carta?", "documento": "condizioni_carta_credito", "tipo": "prosa"}
+{"id": "r07", "domanda": "Qual è il limite giornaliero dei bonifici online?", "documento": "limiti_operativi", "tipo": "prosa"}
+{"id": "r08", "domanda": "Cosa prevede la procedura PRC-2047?", "documento": "regolamento_conti", "tipo": "codice"}
+{"id": "r09", "domanda": "Quando serve il modulo AML-07?", "documento": "limiti_operativi", "tipo": "codice"}
+{"id": "r10", "domanda": "BLC-118", "documento": "condizioni_carta_credito", "tipo": "codice"}
+{"id": "r11", "domanda": "SOS-3", "documento": "limiti_operativi", "tipo": "codice"}
+{"id": "r12", "domanda": "A che ora aprono le filiali il sabato?", "documento": "pagina_doppia", "tipo": "prosa"}

@@ -38,6 +38,16 @@ class Settings(BaseSettings):
     max_tokens_per_request: int = 2000
     cors_origins: list[str] = ["http://localhost:5173"]
     daily_budget_eur: Decimal = Decimal("5.00")  # il tetto di spesa del modello, al giorno
+    # vuoto: le API di OpenAI. Un indirizzo compatibile, come Ollama in locale
+    # (http://localhost:11434/v1), sostituisce OpenAI per la chat e per gli embedding
+    llm_base_url: str = ""
+    llm_timeout_s: float = 20.0  # un modello locale su CPU può chiedere un minuto
+
+
+# La dimensione dei vettori è dello schema, non dell'ambiente: cambiarla vuol dire una migration
+# e ricalcolare l'indice. 1024 è quella di bge-m3 (Ollama) e di voyage-4; a OpenAI si chiede
+# text-embedding-3-small con dimensions=1024.
+EMBEDDING_DIM = 1024
 
 
 def spiega(errore: ValidationError) -> str:

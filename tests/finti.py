@@ -11,6 +11,7 @@ import httpx2
 from anthropic import AsyncAnthropic
 from openai import AsyncOpenAI
 
+from src.config import EMBEDDING_DIM
 from src.llm.embedding_client import EmbeddingClient
 from src.llm.types import LLMResponse, Message, ToolSpec
 from src.services.categorize_rules import categorizza
@@ -228,11 +229,28 @@ class CategorizzazioneARegole:
         return categorizza(req)
 
 
+# Il finto del Blueprint metteva ogni parola nella casella md5 % 1536. La colonna ora ha 1024
+# numeri: ogni casella delle 1536 prende la prossima posizione libera delle 1024, la prima volta
+# che compare. I prodotti scalari restano quelli del Blueprint, collisioni comprese, finché le
+# caselle usate sono meno di 1024: i test misurano le stesse similarità di prima.
+CASELLE_BLUEPRINT = 1536
+_POSTI: dict[int, int] = {}
+
+
+def _posto(parola: str) -> int:
+    casella = int(hashlib.md5(parola.encode()).hexdigest(), 16) % CASELLE_BLUEPRINT
+    if casella not in _POSTI:
+        if len(_POSTI) >= EMBEDDING_DIM:  # finite le posizioni: si ripiega sul modulo
+            return casella % EMBEDDING_DIM
+        _POSTI[casella] = len(_POSTI)
+    return _POSTI[casella]
+
+
 def vettore(testo: str) -> list[float]:
     """Un embedding finto ma coerente: le parole in comune avvicinano i testi."""
-    v = [0.0] * 1536
+    v = [0.0] * EMBEDDING_DIM
     for parola in re.findall(r"\w{3,}", testo.lower()):
-        v[int(hashlib.md5(parola.encode()).hexdigest(), 16) % 1536] += 1.0
+        v[_posto(parola)] += 1.0
     norma = math.sqrt(sum(x * x for x in v)) or 1.0
     return [x / norma for x in v]
 

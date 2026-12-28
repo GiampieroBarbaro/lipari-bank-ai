@@ -4,7 +4,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.config import settings
+from src.config import EMBEDDING_DIM, settings
 from src.db.repos import ChatRepository
 from src.db.session import get_db
 from src.llm.client import LLMProvider
@@ -53,4 +53,4 @@ async def ingest(
 ) -> IngestResponse:
     """Scrive l'indice. Lento per costruzione, e aperto a chiunque: manca l'autenticazione."""
     quanti = await service.ingest(req.document_id, req.content, req.metadata)
-    return IngestResponse(chunk_count=quanti, embedding_dim=1536)
+    return IngestResponse(chunk_count=quanti, embedding_dim=EMBEDDING_DIM)

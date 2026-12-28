@@ -7,6 +7,7 @@ from pgvector.sqlalchemy import Vector
 from sqlalchemy import JSON, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from src.config import EMBEDDING_DIM
 from src.db.session import Base
 
 
@@ -96,5 +97,5 @@ class DocumentChunk(Base):
     document_id: Mapped[str] = mapped_column(String, index=True)
     chunk_index: Mapped[int] = mapped_column(Integer)
     content: Mapped[str] = mapped_column(Text)
-    embedding: Mapped[list[float]] = mapped_column(Vector(1536))
+    embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIM))
     chunk_metadata: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)

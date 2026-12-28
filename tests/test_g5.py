@@ -8,7 +8,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select, text
 
-from src.config import settings
+from src.config import EMBEDDING_DIM, settings
 from src.db.models import DocumentChunk
 from src.db.session import AsyncSessionLocal, engine
 from src.lib.chunking import chunk_text
@@ -99,7 +99,7 @@ async def test_il_vettore_torna_dal_database():
     await ingerisci("commissioni_bonifico", COMMISSIONI)
     async with AsyncSessionLocal() as s:
         uno = (await s.scalars(select(DocumentChunk).limit(1))).one()
-    assert len(uno.embedding) == 1536 and uno.chunk_metadata == {"fonte": "test"}
+    assert len(uno.embedding) == EMBEDDING_DIM and uno.chunk_metadata == {"fonte": "test"}
 
 
 # ---------------------------------------------------------------- recupero e risposta

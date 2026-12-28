@@ -5,7 +5,7 @@ import instructor
 from anthropic import AsyncAnthropic
 from openai import AsyncOpenAI
 
-from src.config import settings
+from src.config import EMBEDDING_DIM, settings
 from src.exceptions import AppError
 from src.llm.anthropic_provider import AnthropicProvider
 from src.llm.client import LLMProvider
@@ -19,11 +19,26 @@ def _chiave(valore: str, nome: str) -> str:
     return valore
 
 
+def _locale() -> bool:
+    """Un indirizzo compatibile al posto di OpenAI: Ollama, in locale, senza chiave."""
+    return bool(settings.llm_base_url)
+
+
 @cache  # un client per processo: tiene il suo pool di connessioni
 def _openai() -> AsyncOpenAI:
     # timeout scelto, non ereditato (il default è di dieci minuti); max_retries è quello dell'SDK
+    if _locale():
+        # Ollama non controlla la chiave, ma l'SDK ne vuole una non vuota
+        return AsyncOpenAI(
+            base_url=settings.llm_base_url,
+            api_key="ollama",
+            timeout=settings.llm_timeout_s,
+            max_retries=2,
+        )
     return AsyncOpenAI(
-        api_key=_chiave(settings.openai_api_key, "OPENAI_API_KEY"), timeout=20.0, max_retries=2
+        api_key=_chiave(settings.openai_api_key, "OPENAI_API_KEY"),
+        timeout=settings.llm_timeout_s,
+        max_retries=2,
     )
 
 
@@ -38,7 +53,7 @@ def _anthropic() -> AsyncAnthropic:
 
 def get_llm_provider() -> LLMProvider:
     modello = settings.default_model
-    if modello.startswith("gpt"):
+    if _locale() or modello.startswith("gpt"):  # in locale, il modello è quello di Ollama
         return OpenAIProvider(_openai(), modello)
     if modello.startswith("claude"):
         return AnthropicProvider(_anthropic(), modello)
@@ -57,4 +72,6 @@ def get_instructor() -> instructor.AsyncInstructor:
 
 def get_embedder() -> EmbeddingClient:
     # lo stesso modello per i documenti e per le domande: è la regola che non si viola
-    return EmbeddingClient(_openai(), settings.embedding_model)
+    # in locale il modello dà già la sua dimensione; a OpenAI la si chiede
+    dimensioni = None if _locale() else EMBEDDING_DIM
+    return EmbeddingClient(_openai(), settings.embedding_model, dimensioni)

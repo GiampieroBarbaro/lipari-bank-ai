@@ -18,6 +18,8 @@ from src.llm.types import LLMResponse, Message, ToolCall, ToolSpec
 PRICING: dict[str, tuple[Decimal, Decimal]] = {
     "gpt-4o-mini": (Decimal("0.00014"), Decimal("0.00056")),
     "gpt-4o": (Decimal("0.0023"), Decimal("0.0091")),
+    # in locale con Ollama: nessun costo a token, si paga in tempo e in corrente
+    "qwen2.5:3b": (Decimal("0"), Decimal("0")),
 }
 
 
