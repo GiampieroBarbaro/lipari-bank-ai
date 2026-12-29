@@ -1,5 +1,7 @@
 # src/agents/tools.py — i cinque tool, costruiti per l'operatore della richiesta
 import logging
+from dataclasses import replace
+from datetime import date, timedelta
 from decimal import Decimal
 
 from pydantic import BaseModel, Field
@@ -15,6 +17,14 @@ NON_DISPONIBILE = "Non risulta nel portafoglio di questo operatore."
 NESSUN_MOVIMENTO = "Nessun movimento per questo conto."
 NIENTE_NEI_DOCUMENTI = "Niente nei documenti visibili a questo ruolo."
 SENZA_DATI = frozenset({NON_DISPONIBILE, NESSUN_MOVIMENTO, NIENTE_NEI_DOCUMENTI})
+
+# Strada 1. La regola di sportello (data/docs/internal/paesi_rischio_elevato.md) applicata nel
+# codice: il modello non confronta importi con soglie, li confronta il tool. L'elenco dei paesi
+# lo tiene la Compliance: qui c'è la copia di oggi, e va aggiornata con il documento.
+PAESI_RISCHIO_ELEVATO = ("venezuela", "panama")
+SOGLIA_EUR = Decimal("15000")
+SOGLIA_RIDOTTA_EUR = Decimal("10000")  # se nei 30 giorni prima ci sono già bonifici verso l'elenco
+GIORNI_PRECEDENTI = 30
 
 
 class ClienteArgs(BaseModel):
@@ -38,6 +48,22 @@ class RicercaArgs(BaseModel):
     )
 
 
+class BonificoEsteroArgs(BaseModel):
+    account_id: str = Field(min_length=1, description=CONTO)
+    paese: str = Field(min_length=2, max_length=60, description="Il paese del beneficiario.")
+    importo: Decimal = Field(gt=0, description="L'importo del bonifico, in euro.")
+
+
+class CercaMovimentiArgs(BaseModel):
+    account_id: str = Field(min_length=1, description=CONTO)
+    testo: str = Field(
+        min_length=2,
+        max_length=60,
+        description="La parola da cercare nella descrizione: un paese, un esercente.",
+    )
+    giorni: int = Field(default=30, ge=1, le=365, description="Quanti giorni indietro.")
+
+
 class SegnalazioneArgs(BaseModel):
     account_id: str = Field(min_length=1, description=CONTO)
     motivo: str = Field(
@@ -50,8 +76,18 @@ class SegnalazioneArgs(BaseModel):
     )
 
 
-def build_tools_for(user: UserContext, deps: Deps) -> list[Tool]:
-    """Costruisce i tool già legati a questo operatore. Fuori da qui l'identità non passa."""
+def _verso_paese_a_rischio(descrizione: str) -> bool:
+    testo = descrizione.casefold()
+    return "bonifico" in testo and any(p in testo for p in PAESI_RISCHIO_ELEVATO)
+
+
+def build_tools_for(user: UserContext, deps: Deps, *, estesi: bool = True) -> list[Tool]:
+    """Costruisce i tool già legati a questo operatore. Fuori da qui l'identità non passa.
+
+    Strada 1: con `estesi` (il default, quello dell'endpoint) i tool sono sette, e la descrizione
+    del saldo rimanda a valuta_bonifico_estero. Con estesi=False restano i cinque del cancello,
+    con le loro descrizioni: serve alla misura, per confrontare le due versioni.
+    """
 
     def rifiuta(tool: str, richiesto: str) -> str:
         # il tentativo si registra: un cliente altrui chiesto cinque volte è qualcuno che prova.
@@ -111,7 +147,45 @@ def build_tools_for(user: UserContext, deps: Deps) -> list[Tool]:
             "e che la Compliance la prenderà in carico; non riaprirla."
         )
 
-    return [
+    async def valuta_bonifico(a: BonificoEsteroArgs) -> str:
+        if await deps.accounts.of_user(user.username, a.account_id) is None:
+            return rifiuta("valuta_bonifico_estero", a.account_id)
+        # «il Venezuela», «VENEZUELA»: il modello scrive il paese come capita
+        if not any(p in a.paese.casefold() for p in PAESI_RISCHIO_ELEVATO):
+            return (
+                f"{a.paese} non è nell'elenco dei paesi a rischio elevato "
+                "[paesi_rischio_elevato]: la regola di sportello non si applica."
+            )
+        dal = date.today() - timedelta(days=GIORNI_PRECEDENTI)
+        precedenti = [
+            m
+            for m in await deps.movements.since(user.username, a.account_id, dal)
+            if m.amount < 0 and _verso_paese_a_rischio(m.description)
+        ]
+        soglia = SOGLIA_RIDOTTA_EUR if precedenti else SOGLIA_EUR
+        intro = (
+            f"Bonifico di {a.importo:.2f} EUR verso {a.paese}: paese a rischio elevato "
+            f"[paesi_rischio_elevato]. Bonifici verso paesi dell'elenco negli ultimi "
+            f"{GIORNI_PRECEDENTI} giorni: {len(precedenti)}. Soglia applicabile: {soglia:.0f} EUR."
+        )
+        if a.importo > soglia:
+            return (
+                f"{intro} ESITO: sopra soglia. Non si esegue allo sportello: va aperta una "
+                "segnalazione di compliance sul conto di partenza (apri_segnalazione_compliance). "
+                "Al cliente si dice che l'operazione è in verifica, non i motivi."
+            )
+        return f"{intro} ESITO: sotto soglia, la regola di sportello non blocca l'operazione."
+
+    async def cerca_movimenti(a: CercaMovimentiArgs) -> str:
+        if await deps.accounts.of_user(user.username, a.account_id) is None:
+            return rifiuta("cerca_movimenti", a.account_id)
+        dal = date.today() - timedelta(days=a.giorni)
+        righe = await deps.movements.since(user.username, a.account_id, dal, testo=a.testo)
+        if not righe:
+            return NESSUN_MOVIMENTO
+        return "\n".join(f"{r.booking_date:%d/%m} {r.description} {r.amount:+.2f}" for r in righe)
+
+    cancello = [
         Tool(
             "find_customer_accounts",
             "I conti di un cliente del portafoglio, con IBAN ed etichetta. Usalo per primo "
@@ -158,6 +232,44 @@ def build_tools_for(user: UserContext, deps: Deps) -> list[Tool]:
             "l'utente lo chiede o se la policy recuperata la rende obbligatoria.",
             SegnalazioneArgs,
             segnalazione,
+            senza_dati=SENZA_DATI,
+        ),
+    ]
+    if not estesi:
+        return cancello
+
+    # le descrizioni dicono a cosa serve un tool e a cosa NON serve: con sette tool che si
+    # somigliano, è il confine fra uno e l'altro che il modello deve leggere
+    saldo_esteso = (
+        "Saldo disponibile di un conto. Usalo quando la domanda riguarda quanto c'è su un conto. "
+        "Per le operazioni già fatte usa list_recent_movements. Il saldo non basta a dire se un "
+        "bonifico verso l'estero si può eseguire: per quello usa valuta_bonifico_estero."
+    )
+    return [
+        replace(t, description=saldo_esteso) if t.name == "get_account_balance" else t
+        for t in cancello
+    ] + [
+        Tool(
+            "valuta_bonifico_estero",
+            "Dice se un bonifico verso l'estero si può eseguire allo sportello, applicando la "
+            "regola sui paesi a rischio elevato: la soglia, e i bonifici dei 30 giorni precedenti "
+            "sullo stesso conto. Usalo SEMPRE prima di rispondere se un bonifico estero si può "
+            "fare, con l'IBAN che restituisce find_customer_accounts: non chiamarlo nello stesso "
+            "passo di find_customer_accounts.",
+            BonificoEsteroArgs,
+            valuta_bonifico,
+            scrive=False,
+            senza_dati=SENZA_DATI,
+        ),
+        Tool(
+            "cerca_movimenti",
+            "Cerca fra i movimenti di un conto quelli la cui descrizione contiene una parola "
+            "(un paese, un esercente), negli ultimi N giorni. Usalo per domande come «ha fatto "
+            "bonifici verso Panama?». Per gli ultimi movimenti senza filtro usa "
+            "list_recent_movements.",
+            CercaMovimentiArgs,
+            cerca_movimenti,
+            scrive=False,
             senza_dati=SENZA_DATI,
         ),
     ]

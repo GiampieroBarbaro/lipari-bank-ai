@@ -147,6 +147,29 @@ class MovementRepository:
         )
         return list((await self.session.scalars(stmt)).all())
 
+    async def since(
+        self, username: str, account_id: str, dal: date, testo: str | None = None
+    ) -> list[Movement]:
+        """I movimenti di un conto del portafoglio dalla data indicata, dal più recente.
+
+        Con `testo`, solo quelli la cui descrizione lo contiene (maiuscole e minuscole uguali).
+        Il muro è lo stesso di recent(): il portafoglio di chi chiede, nel WHERE.
+        """
+        stmt = (
+            select(Movement)
+            .join(Account, Account.id == Movement.account_id)
+            .join(Customer, Customer.id == Account.customer_id)
+            .where(
+                Account.id == account_id,
+                Customer.operator == username,
+                Movement.booking_date >= dal,
+            )
+            .order_by(Movement.booking_date.desc())
+        )
+        if testo:
+            stmt = stmt.where(Movement.description.icontains(testo, autoescape=True))
+        return list((await self.session.scalars(stmt)).all())
+
     async def with_owner(
         self, username: str, account_id: str, dal: date, al: date
     ) -> list[tuple[Movement, str]]:
