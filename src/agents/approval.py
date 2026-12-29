@@ -1,11 +1,17 @@
 # src/agents/approval.py — riprendere un run sospeso, dopo che una persona ha deciso
 from decimal import Decimal
-from typing import cast
+from typing import Any, cast
 
 from openai.types.chat import ChatCompletionMessageFunctionToolCall, ChatCompletionMessageParam
 
 from src.agents.deps import Deps
-from src.agents.loop import RunResult, esegui_e_registra, richiede_approvazione, run_agent
+from src.agents.loop import (
+    RunResult,
+    esegui_e_registra,
+    richiede_approvazione,
+    run_agent,
+    tipo_esito,
+)
 from src.agents.tools import build_tools_for
 from src.auth.deps import UserContext
 from src.db.models import AgentRunState
@@ -35,13 +41,26 @@ async def riprendi(
     messaggi = [cast(ChatCompletionMessageParam, m) for m in stato.messages]
 
     # le chiamate del passo sospeso, tutte e nell'ordine: ognuna ha diritto alla sua risposta
+    risultato: list[dict[str, Any]] = []
     for dati in stato.pending_calls:
         call = ChatCompletionMessageFunctionToolCall.model_validate(dati)
-        if approvato or not richiede_approvazione(by_name, call):
+        firmata = richiede_approvazione(by_name, call)
+        if approvato or not firmata:
             esito = await esegui_e_registra(by_name, call, run)
+            if firmata:  # strada: cosa è successo all'azione che Giulia ha firmato
+                riuscita = tipo_esito(by_name.get(call.function.name), esito) == "ok"
+                risultato.append(
+                    {
+                        "tool": call.function.name,
+                        "esito": "eseguita" if riuscita else "non eseguita",
+                        "ricevuta": esito if riuscita else None,  # il numero di pratica
+                    }
+                )
         else:
             esito = RIFIUTO.format(da=da, motivo=motivo)
         messaggi.append({"role": "tool", "tool_call_id": call.id, "content": esito})
+    if risultato:  # prima di richiamare il modello: se poi il fornitore cade, l'esito resta
+        await deps.runs.registra_esito(stato.id, risultato)
 
     # e il ciclo riparte: stesso run, stessi passi già contati, stesso costo già speso
     return await run_agent(

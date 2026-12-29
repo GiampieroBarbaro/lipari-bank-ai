@@ -95,6 +95,10 @@ def build_tools_for(user: UserContext, deps: Deps) -> list[Tool]:
             return NIENTE_NEI_DOCUMENTI
         return "\n\n".join(f"[{r.document_id}] {r.content[:300]}" for r in passaggi)
 
+    async def conto_del_portafoglio(a: SegnalazioneArgs) -> bool:
+        # lo stesso muro del tool, senza scrivere e senza log: la riga di rifiuto la scrive il tool
+        return await deps.accounts.of_user(user.username, a.account_id) is not None
+
     async def segnalazione(a: SegnalazioneArgs) -> str:
         # il solo tool che SCRIVE: il muro vale anche qui, prima di scrivere
         if await deps.accounts.of_user(user.username, a.account_id) is None:
@@ -161,6 +165,7 @@ def build_tools_for(user: UserContext, deps: Deps) -> list[Tool]:
             segnalazione,
             # sopra soglia, o senza importo, decide una persona
             serve_approvazione=_sopra_soglia,
+            fattibile=conto_del_portafoglio,  # si firma solo ciò che può succedere
             senza_dati=SENZA_DATI,
         ),
     ]

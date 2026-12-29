@@ -105,6 +105,14 @@ async def run_agent(
             c for c in choice.tool_calls if isinstance(c, ChatCompletionMessageFunctionToolCall)
         ]
         in_attesa = [c for c in chiamate if richiede_approvazione(by_name, c)]
+        # strada: un'azione che il tool rifiuterebbe (un IBAN inventato, un conto di un altro
+        # portafoglio) non va a firmare. Parte come le altre, e il muro del tool la rifiuta
+        fattibili = [c for c in in_attesa if await fattibile(by_name, c)]
+        for c in in_attesa:
+            if c not in fattibili:
+                dove = {"run_id": run.run_id, "tool": c.function.name}
+                logger.warning("approvazione_non_chiesta", extra=dove)
+        in_attesa = fattibili
 
         if in_attesa and runs is not None and user is not None:
             # uscita 4: nessun tool di QUESTO passo è partito, nemmeno quelli in lettura.
@@ -153,6 +161,15 @@ def richiede_approvazione(
     except ValidationError:
         return False  # non partirà: _execute rimanda l'errore
     return tool.serve_approvazione is None or tool.serve_approvazione(args)
+
+
+async def fattibile(by_name: dict[str, Tool], call: ChatCompletionMessageFunctionToolCall) -> bool:
+    """Se l'azione da approvare può succedere per chi l'ha chiesta. Gli argomenti sono già
+    validati da richiede_approvazione; un tool che non lo dichiara è fattibile."""
+    tool = by_name[call.function.name]
+    if tool.fattibile is None:
+        return True
+    return await tool.fattibile(tool.args_model.model_validate_json(call.function.arguments))
 
 
 def descrivi_attesa(

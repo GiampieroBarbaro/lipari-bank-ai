@@ -80,10 +80,25 @@ class RunRepository:
         await self.session.commit()
         return vinta
 
+    async def registra_esito(self, run_id: str, risultato: list[dict[str, Any]]) -> None:
+        """Strada: accanto all'ultima firma, cosa è successo davvero dopo. Una firma su
+        un'azione che il tool ha poi rifiutato non deve leggersi come un'azione eseguita.
+
+        Le firme di prima non si toccano: l'esito si aggiunge come campo dell'ultima.
+        """
+        riga = await self.session.get(AgentRunState, run_id, populate_existing=True)
+        if riga is None or not riga.decisions:
+            return
+        ultima = {**riga.decisions[-1], "risultato": risultato}
+        riga.decisions = [*riga.decisions[:-1], ultima]  # una lista nuova: il JSON cambia
+        await self.session.commit()
+
     async def chiudi(self, run_id: str, stato: str) -> None:
+        """Chiude il run, e svuota la conversazione: a run chiuso non serve più per riprendere,
+        e contiene saldi, IBAN e passaggi di documenti. Restano descrizione e firme."""
         await self.session.execute(
             update(AgentRunState)
             .where(AgentRunState.id == run_id)
-            .values(status=stato, updated_at=datetime.now(UTC))
+            .values(status=stato, messages=[], pending_calls=[], updated_at=datetime.now(UTC))
         )
         await self.session.commit()

@@ -10,16 +10,16 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from openai.types.chat import ChatCompletion
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.agents.deps import Deps
 from src.agents.loop import SENZA_APPROVAZIONE, run_agent
 from src.agents.tools import build_tools_for
 from src.auth.deps import UserContext
-from src.db.models import AgentRunState, ComplianceAlert
+from src.db.models import AgentRunState, ComplianceAlert, Customer
 from tests.banco_app import crea_app, prepara_db
-from tests.conftest import CONTO_DI_MARCO, risposta
+from tests.conftest import CLIENTE_DI_MARCO, CONTO_DI_MARCO, risposta
 
 RADICE = Path(__file__).resolve().parents[2]
 SEGNALA_25K = (
@@ -195,11 +195,22 @@ async def test_approvata_riprende_e_scrive(
     assert firme == [("grossi", "approvata"), ("lverdi", "approvata")]
 
 
-async def test_chi_chiede_non_approva(client: httpx.AsyncClient, modello: AsyncMock) -> None:
+async def test_chi_chiede_non_approva(
+    client: httpx.AsyncClient, modello: AsyncMock, fabbrica: async_sessionmaker[AsyncSession]
+) -> None:
+    # Strada G8: si firma solo ciò che può succedere. Il conto deve essere nel portafoglio di chi
+    # chiede: nel Blueprint lverdi chiedeva una segnalazione su un conto di Marco, che il tool
+    # avrebbe rifiutato, e il run si fermava lo stesso. Qui il cliente passa a lverdi
+    async with fabbrica() as s:
+        await s.execute(
+            update(Customer).where(Customer.id == CLIENTE_DI_MARCO).values(operator="lverdi")
+        )
+        await s.commit()
     modello.chat.completions.create.return_value = chiede(
         ("apri_segnalazione_compliance", SEGNALA_25K)
     )
     corpo = await _chiedi(client, chi="lverdi")  # ha il ruolo per approvare
+    assert corpo["stopped_by"] == "awaiting_approval"
     r = await client.post(
         f"/api/ai/agent/{corpo['run_id']}/approve", headers={"X-Utente": "lverdi"}
     )

@@ -22,6 +22,10 @@ class Tool:
     # Solo per chi scrive: dice, dagli argomenti validati, se serve l'approvazione.
     # None vuol dire «sempre»: il tool nuovo che nessuno ha pensato è protetto.
     serve_approvazione: Callable[[Any], bool] | None = None
+    # Strada G8: se l'azione PUÒ succedere per chi l'ha chiesta (il muro, senza scrivere niente).
+    # Un'azione che il tool rifiuterebbe non va a firmare: parte subito, e il tool la rifiuta.
+    # Non è un controllo di sicurezza: il muro resta nel tool e nel servizio, al momento di scrivere
+    fattibile: Callable[[Any], Awaitable[bool]] | None = None
 
     def to_openai_schema(self) -> ChatCompletionToolParam:
         schema = self.args_model.model_json_schema()
