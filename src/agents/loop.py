@@ -29,6 +29,7 @@ PREZZI_PER_1K = {  # euro per mille token (ingresso, uscita), come nel provider
     # in locale con Ollama (LLM_BASE_URL): il prezzo è conosciuto, ed è zero. Il budget resta
     # calcolabile, ma con questo modello non ferma niente: i costi si misurano con gpt-4o-mini
     "qwen2.5:3b": (Decimal("0"), Decimal("0")),
+    "qwen2.5:7b": (Decimal("0"), Decimal("0")),
 }
 
 
