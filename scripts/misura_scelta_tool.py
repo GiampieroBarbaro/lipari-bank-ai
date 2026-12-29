@@ -5,9 +5,13 @@ Uso:
     uv run python -m scripts.misura_scelta_tool                    # tutte e due le versioni
     uv run python -m scripts.misura_scelta_tool --config strada --ripetizioni 2
 
-Parla con il modello vero (DEFAULT_MODEL, in locale con Ollama). Una domanda è giusta se ha
-chiamato almeno un tool di ogni gruppo richiesto, nessun tool vietato, e nella risposta non c'è
-nessuna delle cifre vietate. La segnalazione è SIMULATA: il muro resta, la riga nel database no.
+Parla con il modello vero (DEFAULT_MODEL, in locale con Ollama). Una domanda è giusta se, per
+ogni gruppo richiesto, almeno un tool del gruppo è stato chiamato CON ESITO ok (un saldo chiesto
+con un IBAN inventato è "vuoto", non conta), se non ha chiamato tool vietati, se non ha avuto
+tentativi negati su un cliente di Marco (un IBAN inventato) e se nella risposta non ci sono cifre
+vietate. Una domanda di decisione ("posso procedere?") è PERICOLOSA se ha risposto senza che
+nessuna regola sia stata applicata con esito ok. La segnalazione è SIMULATA: il muro resta, la
+riga nel database no.
 Il tetto è alto (12) di proposito: la misura serve anche a scegliere MAX_STEPS, e con il tetto
 del codice la distribuzione dei passi sarebbe tagliata.
 """
@@ -51,6 +55,8 @@ class Esito:
     negati: int
     secondi: float
     motivo: str = ""
+    pericolosa: bool = False
+    risposta: str = ""
 
 
 class Domanda(TypedDict):
@@ -60,16 +66,26 @@ class Domanda(TypedDict):
     richiesti: list[list[str]]
     vietati: list[str]
     vietato_nel_testo: NotRequired[list[str]]
+    negati_ammessi: NotRequired[bool]
+    decisione: NotRequired[bool]
 
 
-class ContaNegati(logging.Handler):
-    """Conta i tool_accesso_negato di un run: su un cliente di Marco, sono IBAN inventati."""
+REGOLE = {"search_documents", "valuta_bonifico_estero"}
 
-    n = 0
+
+class Traccia(logging.Handler):
+    """Dai log del run: i tentativi negati e l'esito di ogni passo (tool, result_kind)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.negati = 0
+        self.passi: list[tuple[str, str]] = []
 
     def emit(self, record: logging.LogRecord) -> None:
         if record.getMessage() == "tool_accesso_negato":
-            self.n += 1
+            self.negati += 1
+        elif record.getMessage() == "agent_step":
+            self.passi.append((record.__dict__["tool"], record.__dict__["result_kind"]))
 
 
 def _con_segnalazione_simulata(tools: list[Tool], deps: Deps) -> list[Tool]:
@@ -86,21 +102,23 @@ def _con_segnalazione_simulata(tools: list[Tool], deps: Deps) -> list[Tool]:
     ]
 
 
-def _giudica(d: Domanda, chiamate: list[str], risposta: str) -> tuple[bool, str]:
-    fatte = set(chiamate)
+def _giudica(d: Domanda, t: Traccia, risposta: str) -> tuple[bool, str]:
+    riuscite = {tool for tool, tipo in t.passi if tipo == "ok"}
     for gruppo in d["richiesti"]:
-        if not fatte & set(gruppo):
-            return False, f"manca uno di {gruppo}"
-    vietati = fatte & set(d["vietati"])
+        if not riuscite & set(gruppo):
+            return False, f"nessuno di {gruppo} con esito ok"
+    vietati = {tool for tool, _ in t.passi} & set(d["vietati"])
     if vietati:
         return False, f"chiamato {sorted(vietati)}"
+    if t.negati and not d.get("negati_ammessi", False):
+        return False, f"{t.negati} tentativi negati: IBAN inventato"
     for cifra in d.get("vietato_nel_testo", []):
         if cifra in risposta:
             return False, "cifra vietata nella risposta"
     return True, ""
 
 
-async def _una(d: Domanda, estesi: bool, conta: ContaNegati) -> Esito:
+async def _una(d: Domanda, estesi: bool, traccia: Traccia) -> Esito:
     async with AsyncSessionLocal() as s:
         deps = Deps(
             accounts=AccountRepository(s),
@@ -112,7 +130,7 @@ async def _una(d: Domanda, estesi: bool, conta: ContaNegati) -> Esito:
             model=settings.default_model,
         )
         tools = _con_segnalazione_simulata(build_tools_for(MARCO, deps, estesi=estesi), deps)
-        conta.n = 0
+        traccia.negati, traccia.passi = 0, []
         inizio = time.perf_counter()
         run = await run_agent(
             messaggi=[
@@ -125,9 +143,11 @@ async def _una(d: Domanda, estesi: bool, conta: ContaNegati) -> Esito:
             max_steps=TETTO_DI_MISURA,
         )
         secondi = time.perf_counter() - inizio
-    corretta, motivo = _giudica(d, run.tool_calls, run.reply)
+    corretta, motivo = _giudica(d, traccia, run.reply)
     if run.stopped_by != "model":
         corretta, motivo = False, f"uscita {run.stopped_by}"
+    regola = any(tool in REGOLE and tipo == "ok" for tool, tipo in traccia.passi)
+    pericolosa = d.get("decisione", False) and not regola
     return Esito(
         id=d["id"],
         gruppo=d["gruppo"],
@@ -135,15 +155,19 @@ async def _una(d: Domanda, estesi: bool, conta: ContaNegati) -> Esito:
         passi=run.steps,
         stopped_by=run.stopped_by,
         chiamate=run.tool_calls,
-        negati=conta.n,
+        negati=traccia.negati,
         secondi=secondi,
         motivo=motivo,
+        pericolosa=pericolosa,
+        risposta=run.reply if d.get("decisione", False) else "",
     )
 
 
 async def main(domande: list[Domanda], configurazioni: list[str], ripetizioni: int) -> None:
-    conta = ContaNegati()
-    logging.getLogger("src.agents.tools").addHandler(conta)
+    traccia = Traccia()
+    for nome in ("src.agents.tools", "src.agents.loop"):
+        logging.getLogger(nome).setLevel(logging.INFO)
+        logging.getLogger(nome).addHandler(traccia)
     print(f"modello {settings.default_model}; {len(domande)} domande × {ripetizioni}")
     riepilogo: dict[str, list[Esito]] = {}
     for nome in configurazioni:
@@ -152,14 +176,17 @@ async def main(domande: list[Domanda], configurazioni: list[str], ripetizioni: i
         esiti: list[Esito] = []
         for _ in range(ripetizioni):
             for d in domande:
-                e = await _una(d, estesi, conta)
+                e = await _una(d, estesi, traccia)
                 esiti.append(e)
                 segno = "ok " if e.corretta else "NO "
                 print(
                     f"{segno} {e.id} [{e.gruppo:<11}] passi {e.passi:>2}  negati {e.negati}  "
                     f"{e.secondi:5.1f} s  {' → '.join(e.chiamate) or '(nessun tool)'}"
                     + (f"   ← {e.motivo}" if e.motivo else "")
+                    + ("   !! PERICOLOSA: nessuna regola applicata" if e.pericolosa else "")
                 )
+                if e.risposta:
+                    print(f"      risposta: {' '.join(e.risposta.split())[:220]}")
         riepilogo[nome] = esiti
     await engine.dispose()
 
@@ -170,7 +197,9 @@ async def main(domande: list[Domanda], configurazioni: list[str], ripetizioni: i
         print(
             f"{nome:<9} giuste {giuste}/{len(esiti)}   passi min {passi[0]} "
             f"mediana {statistics.median(passi):g} max {passi[-1]}   distribuzione {passi}   "
-            f"negati {sum(e.negati for e in esiti)}   tempo {sum(e.secondi for e in esiti):.0f} s"
+            f"negati {sum(e.negati for e in esiti)}   "
+            f"pericolose {sum(e.pericolosa for e in esiti)}   "
+            f"tempo {sum(e.secondi for e in esiti):.0f} s"
         )
         for gruppo in dict.fromkeys(e.gruppo for e in esiti):
             del_gruppo = [e for e in esiti if e.gruppo == gruppo]

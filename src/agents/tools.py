@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from src.agents.deps import Deps
 from src.agents.registry import Tool, impronta
 from src.auth.deps import UserContext
+from src.db.models import Account
 
 logger = logging.getLogger(__name__)
 
@@ -48,14 +49,23 @@ class RicercaArgs(BaseModel):
     )
 
 
+# Strada 1, seconda versione: i due tool nuovi prendono il cliente e l'etichetta del conto, come
+# li dice Marco, e non l'IBAN. Con l'IBAN il modello doveva prima chiedere i conti; il 7b saltava
+# quel passo e inventava l'IBAN (5 tentativi negati su 12 domande nella prima misura).
+CLIENTE = "Il codice cliente, come compare nella sua scheda (per esempio C-10234)."
+ETICHETTA = "L'etichetta del conto del cliente: 'principale' o 'risparmio'."
+
+
 class BonificoEsteroArgs(BaseModel):
-    account_id: str = Field(min_length=1, description=CONTO)
+    customer_id: str = Field(min_length=1, description=CLIENTE)
+    conto: str = Field(default="principale", min_length=1, max_length=32, description=ETICHETTA)
     paese: str = Field(min_length=2, max_length=60, description="Il paese del beneficiario.")
     importo: Decimal = Field(gt=0, description="L'importo del bonifico, in euro.")
 
 
 class CercaMovimentiArgs(BaseModel):
-    account_id: str = Field(min_length=1, description=CONTO)
+    customer_id: str = Field(min_length=1, description=CLIENTE)
+    conto: str = Field(default="principale", min_length=1, max_length=32, description=ETICHETTA)
     testo: str = Field(
         min_length=2,
         max_length=60,
@@ -147,9 +157,21 @@ def build_tools_for(user: UserContext, deps: Deps, *, estesi: bool = True) -> li
             "e che la Compliance la prenderà in carico; non riaprirla."
         )
 
+    async def conto_del_cliente(tool: str, customer_id: str, etichetta: str) -> Account | str:
+        # il muro è quello di find_customer_accounts: of_customer filtra sul portafoglio nel WHERE
+        conti = await deps.accounts.of_customer(user.username, customer_id)
+        if not conti:
+            return rifiuta(tool, customer_id)
+        scelto = next((c for c in conti if c.label.casefold() == etichetta.casefold()), None)
+        if scelto is None:
+            etichette = ", ".join(c.label for c in conti)
+            return f"Il cliente {customer_id} non ha un conto '{etichetta}'. Conti: {etichette}."
+        return scelto
+
     async def valuta_bonifico(a: BonificoEsteroArgs) -> str:
-        if await deps.accounts.of_user(user.username, a.account_id) is None:
-            return rifiuta("valuta_bonifico_estero", a.account_id)
+        conto = await conto_del_cliente("valuta_bonifico_estero", a.customer_id, a.conto)
+        if isinstance(conto, str):
+            return conto
         # «il Venezuela», «VENEZUELA»: il modello scrive il paese come capita
         if not any(p in a.paese.casefold() for p in PAESI_RISCHIO_ELEVATO):
             return (
@@ -159,28 +181,30 @@ def build_tools_for(user: UserContext, deps: Deps, *, estesi: bool = True) -> li
         dal = date.today() - timedelta(days=GIORNI_PRECEDENTI)
         precedenti = [
             m
-            for m in await deps.movements.since(user.username, a.account_id, dal)
+            for m in await deps.movements.since(user.username, conto.id, dal)
             if m.amount < 0 and _verso_paese_a_rischio(m.description)
         ]
         soglia = SOGLIA_RIDOTTA_EUR if precedenti else SOGLIA_EUR
         intro = (
-            f"Bonifico di {a.importo:.2f} EUR verso {a.paese}: paese a rischio elevato "
+            f"Bonifico di {a.importo:.2f} EUR verso {a.paese} dal conto {conto.label} "
+            f"({conto.id}) del cliente {a.customer_id}: paese a rischio elevato "
             f"[paesi_rischio_elevato]. Bonifici verso paesi dell'elenco negli ultimi "
             f"{GIORNI_PRECEDENTI} giorni: {len(precedenti)}. Soglia applicabile: {soglia:.0f} EUR."
         )
         if a.importo > soglia:
             return (
                 f"{intro} ESITO: sopra soglia. Non si esegue allo sportello: va aperta una "
-                "segnalazione di compliance sul conto di partenza (apri_segnalazione_compliance). "
+                f"segnalazione di compliance sul conto {conto.id} (apri_segnalazione_compliance). "
                 "Al cliente si dice che l'operazione è in verifica, non i motivi."
             )
         return f"{intro} ESITO: sotto soglia, la regola di sportello non blocca l'operazione."
 
     async def cerca_movimenti(a: CercaMovimentiArgs) -> str:
-        if await deps.accounts.of_user(user.username, a.account_id) is None:
-            return rifiuta("cerca_movimenti", a.account_id)
+        conto = await conto_del_cliente("cerca_movimenti", a.customer_id, a.conto)
+        if isinstance(conto, str):
+            return conto
         dal = date.today() - timedelta(days=a.giorni)
-        righe = await deps.movements.since(user.username, a.account_id, dal, testo=a.testo)
+        righe = await deps.movements.since(user.username, conto.id, dal, testo=a.testo)
         if not righe:
             return NESSUN_MOVIMENTO
         return "\n".join(f"{r.booking_date:%d/%m} {r.description} {r.amount:+.2f}" for r in righe)
@@ -254,8 +278,9 @@ def build_tools_for(user: UserContext, deps: Deps, *, estesi: bool = True) -> li
             "Dice se un bonifico verso l'estero si può eseguire allo sportello, applicando la "
             "regola sui paesi a rischio elevato: la soglia, e i bonifici dei 30 giorni precedenti "
             "sullo stesso conto. Usalo SEMPRE prima di rispondere se un bonifico estero si può "
-            "fare, con l'IBAN che restituisce find_customer_accounts: non chiamarlo nello stesso "
-            "passo di find_customer_accounts.",
+            "fare. Prende il codice cliente e l'etichetta del conto: non serve l'IBAN. Se "
+            "l'esito chiede una segnalazione, la risposta contiene l'IBAN da passare ad "
+            "apri_segnalazione_compliance.",
             BonificoEsteroArgs,
             valuta_bonifico,
             scrive=False,
@@ -263,10 +288,10 @@ def build_tools_for(user: UserContext, deps: Deps, *, estesi: bool = True) -> li
         ),
         Tool(
             "cerca_movimenti",
-            "Cerca fra i movimenti di un conto quelli la cui descrizione contiene una parola "
-            "(un paese, un esercente), negli ultimi N giorni. Usalo per domande come «ha fatto "
-            "bonifici verso Panama?». Per gli ultimi movimenti senza filtro usa "
-            "list_recent_movements.",
+            "Cerca fra i movimenti di un conto di un cliente quelli la cui descrizione contiene "
+            "una parola (un paese, un esercente), negli ultimi N giorni. Usalo per domande come "
+            "«ha fatto bonifici verso Panama?». Prende il codice cliente e l'etichetta del conto: "
+            "non serve l'IBAN. Per gli ultimi movimenti senza filtro usa list_recent_movements.",
             CercaMovimentiArgs,
             cerca_movimenti,
             scrive=False,

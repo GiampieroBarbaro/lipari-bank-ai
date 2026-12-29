@@ -8,7 +8,7 @@ from src.agents.deps import Deps
 from src.agents.tools import NON_DISPONIBILE, BonificoEsteroArgs, build_tools_for
 from src.auth.deps import UserContext
 from src.db.models import Movement
-from tests.conftest import CONTO_ALTRUI, CONTO_DI_MARCO
+from tests.conftest import CLIENTE_ALTRUI, CLIENTE_DI_MARCO, CONTO_DI_MARCO
 
 
 async def test_la_soglia_del_bonifico_la_decide_il_tool_non_il_modello(
@@ -21,12 +21,13 @@ async def test_la_soglia_del_bonifico_la_decide_il_tool_non_il_modello(
         t for t in build_tools_for(marco, deps_reali) if t.name == "valuta_bonifico_estero"
     )
 
-    def bonifico(paese: str, importo: str, conto: str = CONTO_DI_MARCO) -> BonificoEsteroArgs:
-        return BonificoEsteroArgs(account_id=conto, paese=paese, importo=Decimal(importo))
+    def bonifico(paese: str, importo: str, cliente: str = CLIENTE_DI_MARCO) -> BonificoEsteroArgs:
+        return BonificoEsteroArgs(customer_id=cliente, paese=paese, importo=Decimal(importo))
 
     venezuela = await valuta.run(bonifico("Venezuela", "25000"))
     assert "Soglia applicabile: 15000 EUR" in venezuela and "ESITO: sopra soglia" in venezuela
-    assert "apri_segnalazione_compliance" in venezuela  # il tool dice anche il passo dopo
+    # il tool dice anche il passo dopo, con l'IBAN che il modello non ha dovuto indovinare
+    assert f"conto {CONTO_DI_MARCO} (apri_segnalazione_compliance)" in venezuela
     assert "sotto soglia" in await valuta.run(bonifico("Panama", "12000"))
     assert "non è nell'elenco" in await valuta.run(bonifico("Francia", "50000"))
 
@@ -44,5 +45,5 @@ async def test_la_soglia_del_bonifico_la_decide_il_tool_non_il_modello(
     assert "negli ultimi 30 giorni: 1" in panama and "Soglia applicabile: 10000 EUR" in panama
     assert "ESITO: sopra soglia" in panama
 
-    # il muro: sul conto di un altro portafoglio, nessun esito
-    assert await valuta.run(bonifico("Venezuela", "25000", CONTO_ALTRUI)) == NON_DISPONIBILE
+    # il muro: per il cliente di un altro portafoglio, nessun esito
+    assert await valuta.run(bonifico("Venezuela", "25000", CLIENTE_ALTRUI)) == NON_DISPONIBILE
