@@ -40,6 +40,7 @@ class Settings(BaseSettings):
     daily_budget_eur: Decimal = Decimal("5.00")  # il tetto di spesa del modello, al giorno
     # vuoto: le API di OpenAI. Un indirizzo compatibile, come Ollama in locale
     # (http://localhost:11434/v1), sostituisce OpenAI per la chat e per gli embedding
+    soglia_approvazione_eur: Decimal = Decimal("5000")  # sopra, decide una persona
     llm_base_url: str = ""
     llm_timeout_s: float = 20.0  # un modello locale su CPU può chiedere un minuto
 

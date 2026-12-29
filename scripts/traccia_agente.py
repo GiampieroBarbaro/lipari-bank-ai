@@ -11,17 +11,14 @@ import asyncio
 import logging
 import sys
 
-from src.agents.deps import Deps
+from src.agents.deps import crea_deps
 from src.agents.loop import run_agent
 from src.agents.prompts import AGENT_SYSTEM
 from src.agents.tools import build_tools_for
 from src.auth.deps import UserContext
 from src.config import settings
-from src.db.repos import AccountRepository, MovementRepository
+from src.db.repos import AccountRepository
 from src.db.session import AsyncSessionLocal, engine
-from src.llm.factory import get_embedder, get_openai
-from src.services.alerts import AlertService
-from src.services.retrieval_service import RetrievalService
 
 MARCO = UserContext(username="mbianchi", role="operator")
 
@@ -47,15 +44,7 @@ async def main(domanda: str) -> None:
     async with AsyncSessionLocal() as s:
         conti = await AccountRepository(s).ids_in_portfolio(MARCO.username)
         print(f"modello {settings.default_model}; conti nel portafoglio di Marco: {len(conti)}")
-        deps = Deps(
-            accounts=AccountRepository(s),
-            movements=MovementRepository(s),
-            alerts=AlertService(s),
-            retrieval=RetrievalService(s),
-            embedder=get_embedder(),
-            openai=get_openai(),
-            model=settings.default_model,
-        )
+        deps = crea_deps(s)
         run = await run_agent(
             messaggi=[
                 {"role": "system", "content": AGENT_SYSTEM},
@@ -64,6 +53,8 @@ async def main(domanda: str) -> None:
             tools=build_tools_for(MARCO, deps),
             client=deps.openai,
             model=deps.model,
+            runs=deps.runs,  # sopra soglia il run si ferma, e la traccia lo dice
+            user=MARCO,
         )
     await engine.dispose()
     print(f"stopped_by={run.stopped_by} steps={run.steps} chiamate={len(run.tool_calls)}")
