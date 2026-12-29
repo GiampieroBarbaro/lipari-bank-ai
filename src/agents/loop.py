@@ -8,6 +8,7 @@ from difflib import get_close_matches
 from typing import cast
 from uuid import uuid4
 
+import openai
 from openai import AsyncOpenAI, omit
 from openai.types.chat import (
     ChatCompletionAssistantMessageParam,
@@ -18,10 +19,15 @@ from openai.types.completion_usage import CompletionUsage
 from pydantic import ValidationError
 
 from src.agents.registry import Tool, impronta
+from src.exceptions import LLMProviderError
 
 logger = logging.getLogger(__name__)
 
-MAX_STEPS = 6  # il tetto dell'endpoint: la commessa ti chiede di misurarlo
+# Il tetto, misurato (strada 1, 48 run con qwen2.5:7b e tetto 12): passi da 1 a 3, mediana 2. Il
+# percorso legittimo più lungo con i tool offerti è di 6 chiamate (conti, saldo, regola, movimenti,
+# segnalazione, risposta): con 6, un passo ripetuto chiude il run con la pratica già aperta e il
+# numero che non arriva. 8 = il percorso più lungo, più un passo ripetuto, più uno di margine.
+MAX_STEPS = 8
 BUDGET_PER_RUN = Decimal("0.05")  # euro
 PREZZI_PER_1K = {  # euro per mille token (ingresso, uscita), come nel provider
     "gpt-4o-mini": (Decimal("0.00014"), Decimal("0.00056")),
@@ -66,12 +72,18 @@ async def run_agent(
 
     for _ in range(max_steps):  # il tetto è nella struttura
         run.steps += 1
-        risposta = await client.chat.completions.create(
-            model=model,
-            messages=messaggi,
-            max_tokens=500,
-            tools=schemi or omit,  # l'API rifiuta una lista vuota
-        )
+        try:
+            risposta = await client.chat.completions.create(
+                model=model,
+                messages=messaggi,
+                max_tokens=500,
+                tools=schemi or omit,  # l'API rifiuta una lista vuota
+            )
+        except openai.APIError as exc:
+            # il fornitore giù (visto dal vivo: Ollama spento) non è un 500 in faccia al
+            # consulente: è un 502 dichiarato, come per il resto del progetto
+            logger.error("agent_fornitore_giu", extra={"run_id": run.run_id, "step": run.steps})
+            raise LLMProviderError("openai", type(exc).__name__) from exc
         run.cost_eur += _costo(risposta.usage, model)
         choice = risposta.choices[0].message
 

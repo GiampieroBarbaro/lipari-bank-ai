@@ -1,13 +1,19 @@
 # tests/unit/test_g7_strada_1.py — la soglia la decide il codice, e il muro vale anche lì
 from datetime import date, timedelta
 from decimal import Decimal
+from unittest.mock import AsyncMock
 
+import httpx2
+import openai
+import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.agents.deps import Deps
+from src.agents.loop import run_agent
 from src.agents.tools import NON_DISPONIBILE, BonificoEsteroArgs, build_tools_for
 from src.auth.deps import UserContext
 from src.db.models import Movement
+from src.exceptions import LLMProviderError
 from tests.conftest import CLIENTE_ALTRUI, CLIENTE_DI_MARCO, CONTO_DI_MARCO
 
 
@@ -47,3 +53,19 @@ async def test_la_soglia_del_bonifico_la_decide_il_tool_non_il_modello(
 
     # il muro: per il cliente di un altro portafoglio, nessun esito
     assert await valuta.run(bonifico("Venezuela", "25000", CLIENTE_ALTRUI)) == NON_DISPONIBILE
+
+
+async def test_il_fornitore_giu_e_un_502_dichiarato_non_un_500() -> None:
+    """Rilievo della revisione, visto dal vivo con Ollama spento: l'errore dell'SDK usciva da
+    run_agent così com'era, e l'endpoint rispondeva 500. Ora è LLMProviderError, cioè 502."""
+    client = AsyncMock()
+    client.chat.completions.create.side_effect = openai.APIConnectionError(
+        request=httpx2.Request("POST", "http://localhost:11434/v1/chat/completions")
+    )
+    with pytest.raises(LLMProviderError):
+        await run_agent(
+            messaggi=[{"role": "user", "content": "saldo?"}],
+            tools=[],
+            client=client,
+            model="gpt-4o-mini",
+        )
