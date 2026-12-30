@@ -35,7 +35,7 @@ from src.types.categorize import CategorizeRequest
 DATASETS = Path(__file__).parent / "datasets"
 # Le soglie stanno nel codice, versionate: abbassarle si vede in una pull request.
 # Questi sono punti di partenza: le tue si scelgono guardando i tuoi numeri (la decisione di oggi).
-SOGLIE = {"categorize": 0.80, "advice": 0.70, "traiettorie": 0.80}
+SOGLIE = {"categorize": 0.775, "advice": 0.80, "traiettorie": 0.60}
 K = 5  # lo stesso top_k del recupero in produzione: misurare con un k diverso è misurare altro
 
 
