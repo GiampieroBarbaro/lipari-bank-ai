@@ -22,3 +22,22 @@ Leva 4, aggiunta: 3 passaggi invece di 5 (circa 300 token, 5 s di lettura in men
 Passo 3, aggiunto dopo la misura (p95 25,3 s con le leve 1 e 4): nelle risposte lente la scrittura vale 17-19 s (130-150 token a 7,8 token/s). Prompt advice v2: al massimo tre frasi, ognuna citata; max_tokens da 500 a 250. Il cancello misura solo il recupero: la qualità della risposta la guardano lo smoke e una lettura di 5 risposte.
 
 Passo 4, dopo la misura: con K=3 l'advice scende a 0,77 (23/30) e il cancello non passa. Il caso perso è adv-002, domanda corta ancora riscritta con il bias AML: a K=3 il documento giusto esce dai primi tre. K=4: circa 2,5 s di lettura in più, p95 atteso 20-21 s.
+
+### Risultato, e la decisione
+
+```powershell
+docker compose up --build -d                       # il sistema intero, popolato
+powershell -ExecutionPolicy Bypass -File scripts\smoke.ps1
+uv run python -m scripts.misura_tetti              # exit 0 se il tetto è rispettato
+$env:DATABASE_URL = "postgresql+asyncpg://lipari:lipari@127.0.0.1:5433/lipari_ai"; uv run python -m evals.runner
+```
+
+| | partenza | consegna (regola 5 parole, K=3, tre frasi) |
+| --- | --- | --- |
+| p95 dell'advisor (`misura_tetti`, 60 risposte, Redis svuotato) | 31,1 s e 29,2 s | **18,2 s** (tetto 23,3 s) |
+| costo medio per risposta | 0 EUR (Ollama) | 0 EUR: tetto del costo non misurabile, con un modello cloud misura non eseguita, senza chiave |
+| advice, recall@K (`evals.runner`) | 0,80 (24/30, K=5) | **0,77 (23/30, K=3): sotto soglia di un caso** |
+
+**Tempo, non costo.** Chi aspetta è un consulente al telefono con un cliente: trenta secondi di silenzio sono il problema, e con il modello in locale il costo è zero e non c'è niente da tagliare. Quello che costa la scelta: non ho misurato il costo per risposta con un modello cloud, e le risposte in tre frasi dicono meno di prima.
+**Il cancello non passa, e so perché.** Il caso perso è adv-002 («istantaneo quanto?»): è corta, quindi si riscrive ancora, e la riscrittura la trasforma in una domanda sull'antiriciclaggio; il documento giusto non è nemmeno fra i primi quattro. Lo stesso bias aveva fatto perdere adv-007 alla partenza, e la regola delle 5 parole lo ha recuperato. Il rimedio è il prompt della riscrittura, non il K.
+**Scartati.** K=4: advice 0,80 e cancello verde, ma p95 25,1 s, sopra il tetto. Il modello 3b per la risposta: basterebbe per il tempo, ma il cancello misura solo il recupero e non vedrebbe risposte peggiori. Il p95 su 60 risposte è più rumoroso dei 1,9 s di due giri: +6,9 s per un passaggio in più non si spiega con la sola lettura.
