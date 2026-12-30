@@ -26,6 +26,7 @@ from src.api.agent import router
 from src.auth.deps import UserContext, get_current_user
 from src.db.models import ComplianceAlert
 from src.db.repos import AccountRepository
+from src.observability.json_log import CAMPI_STANDARD
 from src.services.retrieval_service import RetrievalResult
 from tests.conftest import (
     CLIENTE_ALTRUI,
@@ -390,6 +391,11 @@ async def test_nel_log_il_tipo_dell_esito_e_non_il_dato(
     assert [p["result_kind"] for p in passi] == ["ok", "vuoto", "ok", "errore"]
     # la stessa domanda ripetuta si riconosce dall'impronta, senza che l'IBAN sia nel log
     assert passi[0]["tool_args"] == passi[2]["tool_args"] != passi[1]["tool_args"]
-    tutto = " ".join(str(r.__dict__) for r in caplog.records)
+    # solo il messaggio e i campi nostri: nei numeri del logging (timestamp, pid, thread) prima o
+    # poi compare "15300" per caso, e il test fallirebbe senza nessun dato nel log
+    tutto = " ".join(
+        f"{r.getMessage()} {[v for k, v in r.__dict__.items() if k not in CAMPI_STANDARD]}"
+        for r in caplog.records
+    )
     for dato in ("48200", "15300", CONTO_DI_MARCO, CONTO_ALTRUI):
         assert dato not in tutto
