@@ -175,7 +175,8 @@ class RAGService:
     ) -> Generazione:
         try:
             async with asyncio.timeout(self.TIMEOUT_GENERAZIONE_S):
-                risposta = await self.llm.complete(messaggi, max_tokens=500)
+                # tetto di sicurezza: tre frasi stanno in 150 token, 250 è il margine
+                risposta = await self.llm.complete(messaggi, max_tokens=250)
             return Generazione(risposta.content, risposta.tokens_used, risposta.cost_eur)
         except (LLMProviderError, TimeoutError):
             logger.warning("generator_non_disponibile_fallback_su_chunk")

@@ -27,7 +27,8 @@ from src.services.retrieval_service import RetrievalService
 from src.types.advice import AdviceRequest, AdviceResponse, IngestRequest, IngestResponse
 
 router = APIRouter(prefix="/api/ai", tags=["Advice"])
-PROMPT = load_prompt("advice_system_v1")
+# v2: tre frasi al massimo. Su CPU ogni token scritto costa 0,13 s, e le risposte lunghe sono il p95
+PROMPT = load_prompt("advice_system_v2")
 
 
 def per_utente(request: Request) -> str:
