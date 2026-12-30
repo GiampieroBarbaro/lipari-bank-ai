@@ -154,9 +154,9 @@ async def test_gli_strumenti_nelle_due_lingue():
     esito_o = await OpenAIProvider(openai_finto(gestore_o), "gpt-4o-mini").complete(
         giro, tools=TOOLS_SCHEMA
     )
-    esito_a = await AnthropicProvider(
-        anthropic_finto(gestore_a), "claude-haiku-5-5"
-    ).complete(giro, tools=TOOLS_SCHEMA)
+    esito_a = await AnthropicProvider(anthropic_finto(gestore_a), "claude-haiku-5-5").complete(
+        giro, tools=TOOLS_SCHEMA
+    )
     # OpenAI: lo strumento in "function", il risultato come ruolo "tool"
     corpo_o = reg_o.richieste[0]
     assert corpo_o["tools"][0]["function"]["name"] == "get_account_balance"
