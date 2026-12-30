@@ -10,8 +10,10 @@ from alembic import command
 # I test parlano con un database vero: quello di test, mai quello di sviluppo.
 # Qui non c'è setdefault: un DATABASE_URL rimasto nell'ambiente porterebbe i test a svuotare
 # il database su cui lavori.
+# 127.0.0.1 e non localhost: il compose pubblica Postgres solo su IPv4, e su Windows localhost
+# prova prima ::1 e aspetta 2 secondi a ogni connessione (suite da 45 s a 205 s)
 os.environ["DATABASE_URL"] = os.environ.get(
-    "TEST_DATABASE_URL", "postgresql+asyncpg://lipari:lipari@localhost:5432/lipari_ai_test"
+    "TEST_DATABASE_URL", "postgresql+asyncpg://lipari:lipari@127.0.0.1:5432/lipari_ai_test"
 )
 os.environ.setdefault("JWT_SECRET", "segreto-dei-test-lungo-almeno-trentadue-caratteri")
 # I modelli dei test non vengono dal .env di chi li lancia: con LLM_BASE_URL di Ollama nel .env, la
