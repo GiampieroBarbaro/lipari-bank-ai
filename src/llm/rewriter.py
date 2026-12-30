@@ -1,6 +1,7 @@
 # src/llm/rewriter.py — la domanda dell'utente, in una forma che il recupero sa cercare
 import hashlib
 import logging
+import re
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -13,6 +14,7 @@ from src.llm.types import LLMResponse, Message
 log = logging.getLogger(__name__)
 
 TTL_S = 3600  # un'ora: le domande si ripetono nella stessa mattina, e il beneficio finisce lì
+PAROLA = re.compile(r"\w+")
 
 
 @dataclass
@@ -23,13 +25,19 @@ class Riscrittura:
     da_cache: bool = False
     tokens: int = 0
     cost_eur: Decimal = Decimal("0")
+    saltata: bool = False  # la regola ha deciso che la domanda va cercata così com'è
 
 
 class QueryRewriter:
     """Porta la domanda dell'utente in una forma che il recupero sa cercare."""
 
     def __init__(
-        self, llm: LLMProvider, prompt: str, enabled: bool = True, cache: Redis | None = None
+        self,
+        llm: LLMProvider,
+        prompt: str,
+        enabled: bool = True,
+        cache: Redis | None = None,
+        max_parole: int | None = None,
     ) -> None:
         self.llm = llm
         self.prompt = prompt
@@ -39,6 +47,14 @@ class QueryRewriter:
         self._locale: dict[str, str] = {}
         # l'impronta del prompt entra nella chiave: un prompt nuovo è una cache nuova
         self._versione = hashlib.sha256(prompt.encode()).hexdigest()[:8]
+        # la regola: si riscrive solo una domanda di al massimo `max_parole` parole. Le domande
+        # corte sono quelle informali («ven ok?», «sabato aperti?», un codice): il recupero ne ha
+        # bisogno. Una domanda scritta per intero si cerca così com'è. None: sempre
+        self.max_parole = max_parole
+
+    def serve(self, question: str) -> bool:
+        """La regola economica: niente modello, solo il conto delle parole."""
+        return self.max_parole is None or len(PAROLA.findall(question)) <= self.max_parole
 
     async def _riscrivi(
         self, question: str, history: list[str] | None
@@ -103,6 +119,8 @@ class QueryRewriter:
         """La riscrittura per il recupero, dalla cache se c'è, con il suo costo."""
         if not self.enabled:
             return Riscrittura(question)
+        if not self.serve(question):
+            return Riscrittura(question, saltata=True)  # niente modello, niente cache
         chiave = self.chiave(question)
         if (cached := await self._leggi(chiave)) is not None:
             return Riscrittura(cached, da_cache=True)

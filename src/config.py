@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     # (http://localhost:11434/v1), sostituisce OpenAI per la chat e per gli embedding
     llm_base_url: str = ""
     llm_timeout_s: float = 20.0  # un modello locale su CPU può chiedere un minuto
+    # la riscrittura solo per le domande corte, al massimo tante parole: 0 vuol dire sempre.
+    # 5 viene dal dataset: le 9 domande informali hanno da 2 a 4 parole, le altre 21 almeno 6
+    rewrite_max_parole: int = 5
     # vuota vuol dire «niente Redis»: le cache restano nel processo, come in sviluppo
     redis_url: str = ""
 

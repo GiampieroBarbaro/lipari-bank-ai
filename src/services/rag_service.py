@@ -66,6 +66,7 @@ class Fasi:
     llm_ms: int = 0
     used_fallback: bool = False
     cache_hit: bool = False  # la riscrittura veniva dalla cache condivisa
+    rewrite_saltata: bool = False  # la regola ha deciso che non serviva
 
     @property
     def total_ms(self) -> int:
@@ -122,6 +123,7 @@ class RAGService:
         with _cronometro(fasi, "rewrite_ms"):
             riscrittura = await self.rewriter.riscrivi_per_ricerca(question)
         search_query, fasi.cache_hit = riscrittura.testo, riscrittura.da_cache
+        fasi.rewrite_saltata = riscrittura.saltata
 
         with _cronometro(fasi, "embedding_ms"):
             query_vec = await self.embedder.embed_one(search_query)

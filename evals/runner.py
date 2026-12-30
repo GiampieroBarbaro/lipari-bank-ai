@@ -329,7 +329,11 @@ async def main() -> int:
             ),
             await eval_advice(
                 DATASETS / "advice.jsonl",
-                QueryRewriter(riscrittura, load_prompt("rewrite_system_v1")),
+                QueryRewriter(
+                    riscrittura,
+                    load_prompt("rewrite_system_v1"),
+                    max_parole=settings.rewrite_max_parole or None,
+                ),
                 embedder,
                 RetrievalService(s),
             ),

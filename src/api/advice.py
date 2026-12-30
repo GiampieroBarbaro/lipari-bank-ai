@@ -50,7 +50,12 @@ limiter = Limiter(
 
 @cache  # uno per processo: la sua cache delle riscritture deve sopravvivere alla richiesta
 def get_rewriter() -> QueryRewriter:
-    return QueryRewriter(get_llm_provider(), load_prompt("rewrite_system_v1"), cache=get_redis())
+    return QueryRewriter(
+        get_llm_provider(),
+        load_prompt("rewrite_system_v1"),
+        cache=get_redis(),
+        max_parole=settings.rewrite_max_parole or None,  # la stessa regola del runner
+    )
 
 
 def get_rag_service(

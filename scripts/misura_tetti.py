@@ -131,11 +131,13 @@ def main() -> None:
         raise SystemExit(f"Manca {PARTENZA}: prima si misura la partenza, con --salva.")
     partenza = json.loads(PARTENZA.read_text(encoding="utf-8"))
     ok, perche = verdetto(partenza, ora)
-    print(
-        f"tetti: p95 <= {partenza['p95_s'] * TETTI['p95_s']:.2f}s oppure "
-        f"costo medio <= EUR {partenza['costo_medio_eur'] * TETTI['costo_medio_eur']:.6f} "
-        f"-> {perche}"
+    tetto_costo = (
+        f"costo medio <= EUR {partenza['costo_medio_eur'] * TETTI['costo_medio_eur']:.6f}"
+        if partenza["costo_medio_eur"] > 0
+        else "costo non misurabile (partenza a zero)"
     )
+    tetto_tempo = f"p95 <= {partenza['p95_s'] * TETTI['p95_s']:.2f}s"
+    print(f"tetti: {tetto_tempo} oppure {tetto_costo} -> {perche}")
     raise SystemExit(0 if ok else 1)
 
 
