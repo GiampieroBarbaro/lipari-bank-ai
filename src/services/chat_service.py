@@ -13,6 +13,7 @@ from src.llm.client import LLMProvider
 from src.llm.tools import TOOLS_SCHEMA, costruisci_strumenti
 from src.llm.types import LLMResponse, Message
 from src.observability.cost_tracker import CostTracker
+from src.observability.ledger import CostLedger
 from src.types.chat import ChatRequest, ChatResponse, ToolCallInfo
 
 FINESTRA = 20  # quanti messaggi di storia entrano nel prompt
@@ -70,7 +71,14 @@ class ChatService:
             cost_eur=risposta.cost_eur,
             model_used=risposta.model,
         )
-        await self.session.commit()  # una volta, a lavoro finito: le due scritture valgono insieme
+        CostLedger(self.session).aggiungi(  # il costo anche nel registro
+            endpoint="chat",
+            username=chat.user_id,
+            model=risposta.model,
+            tokens=risposta.tokens_used,
+            cost_eur=risposta.cost_eur,
+        )
+        await self.session.commit()  # una volta, a lavoro finito: le tre scritture valgono insieme
 
     async def _saldo(self, user_id: str, account_id: str) -> Decimal:
         conto = await self.accounts.of_user(user_id, account_id)

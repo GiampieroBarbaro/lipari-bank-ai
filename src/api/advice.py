@@ -1,4 +1,5 @@
 # src/api/advice.py — l'advisor: autenticato, filtrato per ruolo e limitato per utente
+from decimal import Decimal
 from functools import cache
 from typing import Annotated
 
@@ -18,6 +19,7 @@ from src.llm.factory import get_embedder, get_llm_provider
 from src.llm.prompt import load_prompt
 from src.llm.rewriter import QueryRewriter
 from src.observability.cost_tracker import CostTracker
+from src.observability.ledger import CostLedger
 from src.services.ingest_service import IngestService
 from src.services.rag_service import RAGService
 from src.services.retrieval_service import RetrievalService
@@ -71,7 +73,17 @@ async def advice(
 ) -> AdviceResponse:
     # il tetto della chat vale anche qui: ogni chiamata al modello spende, non solo la chat
     await CostTracker(ChatRepository(session), settings.daily_budget_eur).verifica()
-    return await service.advise(req.question, user)
+    risposta = await service.advise(req.question, user)
+    # la generazione nel registro; la riscrittura no: il suo costo non arriva nella risposta
+    CostLedger(session).aggiungi(
+        endpoint="advice",
+        username=user.username,
+        model=settings.default_model,
+        tokens=risposta.tokens_used,
+        cost_eur=Decimal(str(risposta.cost_eur)),
+    )
+    await session.commit()
+    return risposta
 
 
 @router.post("/documents/ingest", response_model=IngestResponse)

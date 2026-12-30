@@ -19,6 +19,11 @@ os.environ.setdefault("JWT_SECRET", "segreto-dei-test-lungo-almeno-trentadue-car
 os.environ["LLM_BASE_URL"] = ""
 os.environ["DEFAULT_MODEL"] = "gpt-4o-mini"
 os.environ["EMBEDDING_MODEL"] = "text-embedding-3-small"
+# Chiavi finte, anche qui senza setdefault. La tua chiave vera sta nel .env, e un test
+# che dimentica il suo finto la userebbe: con questa riceve un 401, che si vede, invece di una
+# fattura, che no. Deve stare qui in cima, prima che l'import di src costruisca Settings.
+os.environ["OPENAI_API_KEY"] = "sk-test-mai-valida"
+os.environ["ANTHROPIC_API_KEY"] = "sk-ant-test-mai-valida"
 
 
 @pytest.fixture(scope="session", autouse=True)
