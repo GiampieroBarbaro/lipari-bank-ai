@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 
+from evals import runner
 from src.config import settings
 from src.llm.rewriter import QueryRewriter
 from tests.finti import ModelloFisso
@@ -43,3 +44,11 @@ async def test_le_domande_informali_del_dataset_vengono_riscritte() -> None:
     esito = await r.riscrivi_per_ricerca(lunga)
     assert esito.saltata and esito.testo == lunga and esito.cost_eur == 0
     assert len(modello.ricevuti) == len(informali)
+
+
+def test_il_runner_misura_con_lo_stesso_k_della_produzione() -> None:
+    """La trappola della leva 4: con meno passaggi in produzione, il recall va misurato a quel K.
+
+    Un runner rimasto a 5 misurerebbe un sistema che non c'è più.
+    """
+    assert runner.K == settings.advice_top_k

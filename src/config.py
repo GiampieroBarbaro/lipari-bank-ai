@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     # la riscrittura solo per le domande corte, al massimo tante parole: 0 vuol dire sempre.
     # 5 viene dal dataset: le 9 domande informali hanno da 2 a 4 parole, le altre 21 almeno 6
     rewrite_max_parole: int = 5
+    # i passaggi che l'advisor dà al modello: ognuno costa circa 150 token da leggere, cioè
+    # 2,5 secondi su CPU. Il runner degli eval misura con lo stesso numero (evals/runner.py, K)
+    advice_top_k: int = 3
     # vuota vuol dire «niente Redis»: le cache restano nel processo, come in sviluppo
     redis_url: str = ""
 

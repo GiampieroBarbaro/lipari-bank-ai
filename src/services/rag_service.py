@@ -129,7 +129,9 @@ class RAGService:
             query_vec = await self.embedder.embed_one(search_query)
 
         with _cronometro(fasi, "retrieval_ms"):
-            chunks = await self.retrieval.search_for_user(query_vec, user.role)
+            chunks = await self.retrieval.search_for_user(
+                query_vec, user.role, top_k=settings.advice_top_k
+            )
 
         if chunks:
             with _cronometro(fasi, "prompt_ms"):
