@@ -18,3 +18,5 @@ Modello: `qwen2.5:7b` in locale con Ollama, embedding `bge-m3`. Con un modello c
 Partenza: p95 31,1 s e 29,2 s in due giri (rumore 1,9 s); tetto 23,3 s. Il tempo va a leggere: qwen legge 59 token/s e ne scrive 7,8.
 Leva 1, misurata: riscrittura solo per le domande di al massimo 5 parole (le 9 informali del dataset ne hanno 2-4, le altre 21 almeno 6). p95 28,3 s: non basta, la coda è la generazione.
 Leva 4, aggiunta: 3 passaggi invece di 5 (circa 300 token, 5 s di lettura in meno). Numero da muovere: il p95. Il recall si misura a K=3, lo stesso della produzione.
+
+Passo 3, aggiunto dopo la misura (p95 25,3 s con le leve 1 e 4): nelle risposte lente la scrittura vale 17-19 s (130-150 token a 7,8 token/s). Prompt advice v2: al massimo tre frasi, ognuna citata; max_tokens da 500 a 250. Il cancello misura solo il recupero: la qualità della risposta la guardano lo smoke e una lettura di 5 risposte.
