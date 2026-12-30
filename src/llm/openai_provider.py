@@ -20,6 +20,7 @@ PRICING: dict[str, tuple[Decimal, Decimal]] = {
     "gpt-4o": (Decimal("0.0023"), Decimal("0.0091")),
     # in locale con Ollama: nessun costo a token, si paga in tempo e in corrente
     "qwen2.5:3b": (Decimal("0"), Decimal("0")),
+    "qwen2.5:7b": (Decimal("0"), Decimal("0")),
 }
 
 
