@@ -3,10 +3,13 @@
 # `docker compose up --build -d`:   powershell -ExecutionPolicy Bypass -File scripts\smoke.ps1
 # Con il modello locale (Ollama) il costo è zero: la prova 6 controlla che Lucia legga il
 # rapporto e che ci sia il modello, non che il totale sia sopra zero.
+# A differenza di smoke.sh non si ferma al primo NO: le prove sono indipendenti, e sapere quali
+# altre passano dice di più che fermarsi alla prima. Esce con 1 se ce n'è almeno una.
 $ErrorActionPreference = "Stop"
+$script:falliti = @()
 $Base = if ($env:BASE) { $env:BASE } else { "http://localhost:8000" }
 function Ok($t) { Write-Host "  ok  $t" }
-function No($t) { Write-Host "  NO  $t"; exit 1 }
+function No($t) { Write-Host "  NO  $t"; $script:falliti += $t }
 function Codice($url, $tok) {
   $h = @{}; if ($tok) { $h.Authorization = "Bearer $tok" }
   try { (Invoke-WebRequest $url -Headers $h -UseBasicParsing).StatusCode }
@@ -62,4 +65,5 @@ $rep = Invoke-RestMethod "$Base/api/admin/cost-report?dal=$dal" -Headers @{ Auth
 if ($rep.per_modello.Count -gt 0) { Ok "Lucia vede i costi ($($rep.per_modello.chiave -join ', '), EUR $($rep.totale_eur))" }
 else { No "rapporto di Lucia vuoto" }
 
+if ($script:falliti.Count) { Write-Host "smoke: $($script:falliti.Count) prove fallite"; exit 1 }
 Write-Host "smoke: tutto a posto"
