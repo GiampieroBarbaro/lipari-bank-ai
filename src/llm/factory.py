@@ -5,11 +5,13 @@ import instructor
 from anthropic import AsyncAnthropic
 from openai import AsyncOpenAI
 
+from src.cache import get_redis
 from src.config import EMBEDDING_DIM, settings
 from src.exceptions import AppError
 from src.llm.anthropic_provider import AnthropicProvider
 from src.llm.client import LLMProvider
 from src.llm.embedding_client import EmbeddingClient
+from src.llm.embeddings import CachedEmbedder
 from src.llm.openai_provider import OpenAIProvider
 
 
@@ -74,4 +76,6 @@ def get_embedder() -> EmbeddingClient:
     # lo stesso modello per i documenti e per le domande: è la regola che non si viola
     # in locale il modello dà già la sua dimensione; a OpenAI la si chiede
     dimensioni = None if _locale() else EMBEDDING_DIM
-    return EmbeddingClient(_openai(), settings.embedding_model, dimensioni)
+    base = EmbeddingClient(_openai(), settings.embedding_model, dimensioni)
+    redis = get_redis()  # con Redis, la cache davanti; senza, il client da solo
+    return CachedEmbedder(base, redis) if redis is not None else base

@@ -31,5 +31,5 @@ class AdviceResponse(BaseModel):
     answer: str
     citations: list[Citation]
     tokens_used: int
-    cost_eur: float  # la sola generazione: la riscrittura non è contata
+    cost_eur: float  # la generazione e la riscrittura
     rewritten_query: str | None = None  # cosa è stato cercato al posto della domanda

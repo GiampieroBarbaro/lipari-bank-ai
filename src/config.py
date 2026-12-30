@@ -4,7 +4,7 @@ import sys
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict, SettingsError
 
 
@@ -38,11 +38,21 @@ class Settings(BaseSettings):
     max_tokens_per_request: int = 2000
     cors_origins: list[str] = ["http://localhost:5173"]
     daily_budget_eur: Decimal = Decimal("5.00")  # il tetto di spesa del modello, al giorno
+    soglia_approvazione_eur: Decimal = Decimal("5000")  # sopra, decide una persona
     # vuoto: le API di OpenAI. Un indirizzo compatibile, come Ollama in locale
     # (http://localhost:11434/v1), sostituisce OpenAI per la chat e per gli embedding
-    soglia_approvazione_eur: Decimal = Decimal("5000")  # sopra, decide una persona
     llm_base_url: str = ""
     llm_timeout_s: float = 20.0  # un modello locale su CPU può chiedere un minuto
+    # vuota vuol dire «niente Redis»: le cache restano nel processo, come in sviluppo
+    redis_url: str = ""
+
+    @field_validator("jwt_secret")
+    @classmethod
+    def _non_il_segnaposto(cls, v: str) -> str:
+        # il valore d'esempio è lungo abbastanza, ma è scritto nel repository
+        if v.startswith("cambiami"):
+            raise ValueError("è il valore d'esempio di .env.example, generane uno tuo")
+        return v
 
 
 # La dimensione dei vettori è dello schema, non dell'ambiente: cambiarla vuol dire una migration

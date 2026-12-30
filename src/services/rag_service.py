@@ -65,6 +65,7 @@ class Fasi:
     prompt_ms: int = 0
     llm_ms: int = 0
     used_fallback: bool = False
+    cache_hit: bool = False  # la riscrittura veniva dalla cache condivisa
 
     @property
     def total_ms(self) -> int:
@@ -119,7 +120,8 @@ class RAGService:
         fasi = Fasi()
 
         with _cronometro(fasi, "rewrite_ms"):
-            search_query = await self.rewriter.rewrite_cached(question)
+            riscrittura = await self.rewriter.riscrivi_per_ricerca(question)
+        search_query, fasi.cache_hit = riscrittura.testo, riscrittura.da_cache
 
         with _cronometro(fasi, "embedding_ms"):
             query_vec = await self.embedder.embed_one(search_query)
@@ -158,8 +160,9 @@ class RAGService:
         return AdviceResponse(
             answer=gen.testo,
             citations=[] if RIFIUTO in gen.testo else citazioni(gen.testo, chunks),
-            tokens_used=gen.tokens_used,
-            cost_eur=float(gen.cost_eur),
+            # nel costo anche la riscrittura, non solo la generazione
+            tokens_used=gen.tokens_used + riscrittura.tokens,
+            cost_eur=float(gen.cost_eur + riscrittura.cost_eur),
             rewritten_query=search_query,
         )
 

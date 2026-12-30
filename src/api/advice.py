@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.auth.deps import UserContext, get_current_user, require_role
 from src.auth.tokens import decode_token
+from src.cache import get_redis
 from src.config import EMBEDDING_DIM, settings
 from src.db.repos import ChatRepository
 from src.db.session import get_db
@@ -38,12 +39,18 @@ def per_utente(request: Request) -> str:
         return get_remote_address(request)  # senza un token valido arriverà comunque un 401
 
 
-limiter = Limiter(key_func=per_utente)
+# Con Redis i contatori sono uno per tutti i worker. Se Redis non risponde, si
+# ripiega sulla memoria del processo: un limite meno preciso per qualche minuto, non un 500
+limiter = Limiter(
+    key_func=per_utente,
+    storage_uri=settings.redis_url or "memory://",
+    in_memory_fallback_enabled=True,
+)
 
 
 @cache  # uno per processo: la sua cache delle riscritture deve sopravvivere alla richiesta
 def get_rewriter() -> QueryRewriter:
-    return QueryRewriter(get_llm_provider(), load_prompt("rewrite_system_v1"))
+    return QueryRewriter(get_llm_provider(), load_prompt("rewrite_system_v1"), cache=get_redis())
 
 
 def get_rag_service(
@@ -74,7 +81,7 @@ async def advice(
     # il tetto della chat vale anche qui: ogni chiamata al modello spende, non solo la chat
     await CostTracker(ChatRepository(session), settings.daily_budget_eur).verifica()
     risposta = await service.advise(req.question, user)
-    # la generazione nel registro; la riscrittura no: il suo costo non arriva nella risposta
+    # nel registro il costo della risposta, che comprende la riscrittura
     CostLedger(session).aggiungi(
         endpoint="advice",
         username=user.username,
