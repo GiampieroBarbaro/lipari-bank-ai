@@ -16,6 +16,8 @@ x-app: &app
     DEFAULT_MODEL: ${DEFAULT_MODEL:-gpt-4o-mini}
     EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
     DAILY_BUDGET_EUR: ${DAILY_BUDGET_EUR:-5.00}
+    ADVICE_TOP_K: ${ADVICE_TOP_K:-3}
+    REWRITE_MAX_PAROLE: ${REWRITE_MAX_PAROLE:-5}
     # Ollama gira sull'host, non nel compose: dal container «localhost» è il container stesso.
     # Il LLM_BASE_URL del .env (localhost) vale per uv run; qui l'indirizzo è quello dell'host.
     # Vuota (COMPOSE_LLM_BASE_URL=) torna a OpenAI con la chiave del .env

@@ -20,3 +20,5 @@ Leva 1, misurata: riscrittura solo per le domande di al massimo 5 parole (le 9 i
 Leva 4, aggiunta: 3 passaggi invece di 5 (circa 300 token, 5 s di lettura in meno). Numero da muovere: il p95. Il recall si misura a K=3, lo stesso della produzione.
 
 Passo 3, aggiunto dopo la misura (p95 25,3 s con le leve 1 e 4): nelle risposte lente la scrittura vale 17-19 s (130-150 token a 7,8 token/s). Prompt advice v2: al massimo tre frasi, ognuna citata; max_tokens da 500 a 250. Il cancello misura solo il recupero: la qualità della risposta la guardano lo smoke e una lettura di 5 risposte.
+
+Passo 4, dopo la misura: con K=3 l'advice scende a 0,77 (23/30) e il cancello non passa. Il caso perso è adv-002, domanda corta ancora riscritta con il bias AML: a K=3 il documento giusto esce dai primi tre. K=4: circa 2,5 s di lettura in più, p95 atteso 20-21 s.
