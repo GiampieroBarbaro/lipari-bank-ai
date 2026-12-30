@@ -20,12 +20,17 @@ class CategorizeService:
         system_prompt: str,
         costi: CostTracker | None = None,
         registro: CostLedger | None = None,
+        *,
+        username: str = "-",
     ) -> None:
         self.client = client
         self.model = model
         self.system_prompt = system_prompt
         self.costi = costi  # il tetto della chat: l'endpoint lo passa sempre
         self.registro = registro  # dove va il costo, con quello di chat, advice, agente
+        # chi ha chiesto: l'endpoint passa l'utente del token; «-» resta solo per chi chiama
+        # il servizio da codice (il runner delle valutazioni, i test)
+        self.username = username
 
     async def categorize(self, req: CategorizeRequest) -> CategorizeResponse:
         if self.costi is not None:
@@ -57,7 +62,7 @@ class CategorizeService:
             uso = completion.usage
             self.registro.aggiungi(
                 endpoint="categorize",
-                username="-",  # la categorizzazione non chiede chi sei
+                username=self.username,
                 model=self.model,
                 tokens=uso.total_tokens if uso else 0,
                 cost_eur=costo_chiamata(uso, self.model),
