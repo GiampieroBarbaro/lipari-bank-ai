@@ -21,10 +21,16 @@ Poi, nella cartella del progetto:
 Copy-Item .env.example .env
 ```
 
-e nel `.env` si cambia una riga sola, con un editor:
+e nel `.env` va un segreto nuovo al posto di `JWT_SECRET=cambiami…`. Questo comando lo genera
+e lo scrive nel file senza mostrarlo, e non richiede né Python né uv:
 
-```text
-JWT_SECRET=<un segreto lungo: uv run python -c "import secrets; print(secrets.token_urlsafe(48))", oppure 48 caratteri casuali>
+```powershell
+$b = New-Object byte[] 48; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
+$s = [Convert]::ToBase64String($b) -replace '[+/=]', ''
+$t = [IO.File]::ReadAllText("$PWD\.env")
+[IO.File]::WriteAllText("$PWD\.env", ($t -replace '(?m)^JWT_SECRET=.*$', "JWT_SECRET=$s"), [Text.UTF8Encoding]::new($false))
+Remove-Variable s, b
+Select-String -Path .env -Pattern '^JWT_SECRET=cambiami' -Quiet    # False: il segnaposto non c'è più
 ```
 
 Il valore d'esempio («cambiami…») è rifiutato apposta: l'applicazione non parte e dice perché. Il resto del `.env.example` è già pronto per Ollama: `DEFAULT_MODEL=qwen2.5:7b`, `EMBEDDING_MODEL=bge-m3`, `LLM_TIMEOUT_S=120` (su CPU una risposta può superare i 20 secondi), `POSTGRES_PASSWORD=lipari` solo per questo ambiente.
@@ -119,3 +125,8 @@ $env:DATABASE_URL = "postgresql+asyncpg://lipari:lipari@127.0.0.1:5433/lipari_ai
 | Redis spento | `/ready` 200 con `"cache":"ko"`; l'advice risponde, in 30 s invece di 8,6 |
 | API fermata durante una risposta dell'agente | risposta intera 200 dopo 26 s (con il `--graceful-timeout` di 30 s: niente dopo 34 s) |
 | Il corpo di `/ready` letto da fuori | `{"status":"not_ready","checks":{"database":"ko","cache":"ok"}}`: nessun host, porta, utente o errore; il dettaglio sta nel log |
+
+### La prova del collega
+
+Su un clone pulito del ramo (cartella nuova, volumi nuovi), seguendo solo questo README: `docker compose up --build -d` in 22 s di build, `migrate` e `seed` `Exited (0)`, il seed popola un database vuoto (3 utenti, 2 clienti, 10 documenti, 18 passaggi via Ollama), `api` `(healthy)` dopo 33 s, smoke 9 controlli su 10, lo stesso risultato della cartella di lavoro.
+Il blocco: il comando per il segreto stava dentro `< >` sulla stessa riga del valore, e il primo tentativo è stato `python -c -import -secrets …`. Ora il README dà un comando PowerShell che scrive il segreto nel `.env` senza mostrarlo e senza Python.
