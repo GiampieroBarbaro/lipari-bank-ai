@@ -81,7 +81,7 @@ services:
     ports:
       - "8000:8000"
     restart: unless-stopped
-    stop_grace_period: 40s       # più del --graceful-timeout: altrimenti SIGKILL dopo 10 secondi
+    stop_grace_period: 160s      # più del --graceful-timeout (150 s): sei passi dell'agente con qwen in CPU
     deploy:
       resources:
         limits:

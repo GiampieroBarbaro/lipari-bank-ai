@@ -41,3 +41,13 @@ $env:DATABASE_URL = "postgresql+asyncpg://lipari:lipari@127.0.0.1:5433/lipari_ai
 **Tempo, non costo.** Chi aspetta è un consulente al telefono con un cliente: trenta secondi di silenzio sono il problema, e con il modello in locale il costo è zero e non c'è niente da tagliare. Quello che costa la scelta: non ho misurato il costo per risposta con un modello cloud, e le risposte in tre frasi dicono meno di prima.
 **Il cancello non passa, e so perché.** Il caso perso è adv-002 («istantaneo quanto?»): è corta, quindi si riscrive ancora, e la riscrittura la trasforma in una domanda sull'antiriciclaggio; il documento giusto non è nemmeno fra i primi quattro. Lo stesso bias aveva fatto perdere adv-007 alla partenza, e la regola delle 5 parole lo ha recuperato. Il rimedio è il prompt della riscrittura, non il K.
 **Scartati.** K=4: advice 0,80 e cancello verde, ma p95 25,1 s, sopra il tetto. Il modello 3b per la risposta: basterebbe per il tempo, ma il cancello misura solo il recupero e non vedrebbe risposte peggiori. Il p95 su 60 risposte è più rumoroso dei 1,9 s di due giri: +6,9 s per un passaggio in più non si spiega con la sola lettura.
+
+### Le quattro prove di ciò che non deve accadere
+
+| Prova | Risultato |
+| --- | --- |
+| Marco e Giulia, la stessa domanda nello stesso momento | risposte diverse: Giulia cita `aml_controparti_venezuela`, Marco no, anche con la riscrittura dalla cache (la chiave non ha il ruolo perché la riscrittura non vede i documenti: i permessi stanno nella WHERE, dopo) |
+| Database spento | `/health` 200, `/ready` 503; riacceso, `/ready` torna 200 da solo |
+| Redis spento | `/ready` 200 con `"cache":"ko"`; l'advice risponde, in 30 s invece di 8,6 |
+| API fermata durante una risposta dell'agente | risposta intera 200 dopo 26 s (con il `--graceful-timeout` di 30 s: niente dopo 34 s) |
+| Il corpo di `/ready` letto da fuori | `{"status":"not_ready","checks":{"database":"ko","cache":"ok"}}`: nessun host, porta, utente o errore; il dettaglio sta nel log |

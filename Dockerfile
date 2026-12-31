@@ -42,5 +42,5 @@ CMD ["gunicorn", "src.main:app", \
      "-k", "uvicorn.workers.UvicornWorker", \
      "-w", "2", "--bind", "0.0.0.0:8000", \
      "--max-requests", "1000", "--max-requests-jitter", "100", \
-     "--graceful-timeout", "30", \
+     "--graceful-timeout", "150", \
      "--access-logfile", "-"]
