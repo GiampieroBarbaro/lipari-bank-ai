@@ -56,3 +56,31 @@ Idempotenza: rieseguire l'estrazione su 174 archi dà «0 passaggi» e 174 archi
 
 Costo: EUR 0 con Ollama in locale (misura in euro sul cloud non eseguita, senza chiave). Il tempo sì: 40 segnalazioni in circa 65 minuti su CPU, 1,6 minuti l'una, quindi 5.000 segnalazioni sono circa 135 ore, quasi sei giorni di una macchina. La leva è la strada 1, più passaggi per chiamata: su testi di quattro righe il prompt e lo schema pesano più del testo.
 
+
+### Strada 2: contare con il database, non con il modello
+
+Le domande «quante segnalazioni» su una sola entità si contano in SQL, filtrate per ruolo su ogni arco del percorso e senza il tetto `MAX_ARCHI`; la frase la scrive il codice, e qwen non viene chiamato. Il percorso dall'entità alle segnalazioni lo fissa il dominio (Operatore → APERTA_DA, Conto → RIGUARDA, Controparte → VERSO, Cliente → INTESTATO_A e RIGUARDA), non la distanza.
+
+```powershell
+uv run python -m scripts.genera_segnalazioni --n 40
+uv run python -m evals.ingest_fixtures
+uv run python -m scripts.estrai_grafo            # circa un'ora su CPU con qwen2.5:7b
+uv run python -m scripts.entita_domanda --dataset evals\datasets\grafo_generato.jsonl
+uv run python -m scripts.confronta_grafo --dataset evals\datasets\grafo_generato.jsonl
+uv run python -m scripts.confronta_grafo --dataset evals\datasets\grafo_generato.jsonl --ruolo operator
+uv run pytest tests/test_g11.py -k quante -q
+```
+
+| Domanda (40 segnalazioni generate) | Atteso | Prima (main) | Dopo | Operatore, dopo |
+|---|---|---|---|---|
+| Quante segnalazioni ha aperto Marco Bianchi? | 28 | RAG 5, grafo 5 | **28** | «Non risultano» |
+| Quante segnalazioni ha aperto Piero Galli? | 15 | RAG 4, grafo 5 | **15** | «Non risultano» |
+| Quali clienti verso Nordhaven Shipping? | 2 nomi | 2/2 | 2/2 | nessun nome |
+
+**Ho scelto** di contare nel database, sul percorso fissato dal tipo, e di far scrivere la frase al codice: il numero esce dalla stessa query che applica i permessi, e nessuno lo riscrive.
+**Ho scartato** il conteggio di tutte le segnalazioni entro tre salti, che per Marco darebbe 3 sul corpus del corso (da Delta Trading, dopo l'unione, si arriva alla S-021 di Piero), e il numero passato al modello nel contesto, che qwen avrebbe potuto ricopiare male.
+**Il numero**: le risposte «quante» giuste passano da 0 su 2 a 2 su 2. Prima nessuno poteva arrivare a 28, perché il recupero porta 5 passaggi e il modello contava quelli. L'operatore riceve la stessa frase di chi non ha segnalazioni: il numero stesso è riservato.
+
+Due cose cambiano insieme al conteggio, e le dichiaro per non attribuire loro i suoi effetti. Il prompt della risposta passa alla v2, che toglie l'ordine «nel contesto ci sono N segnalazioni»: qwen lo applicava anche alle domande sui nomi. E `esistenti` cerca il nome in tutti i tipi quando la chiave non è un nodo, ma solo se il nome porta a un nodo solo: qwen riconosce Marco Bianchi come «Cliente», e senza questo il conteggio non partirebbe mai.
+
+Il limite: il database conta ciò che l'estrazione ha scritto. Se qwen salta un arco APERTA_DA, il numero è fedele al grafo e non al documento. Il contatore degli orfani lo rende visibile, ma non lo corregge.
