@@ -1,3 +1,71 @@
+# LipariBank AI Assistant
+
+L'assistente per i consulenti di filiale di LipariBank, progetto del bootcamp «Python AI Powered» di Lipari Consulting.
+Risponde alle domande sulle regole della banca citando le circolari (RAG con pgvector), e ogni ruolo vede solo i documenti che gli spettano.
+Un agente legge conti e movimenti del portafoglio dell'operatore e apre segnalazioni alla Compliance; sopra i 5.000 euro si ferma e aspetta l'approvazione di un responsabile.
+Ogni chiamata al modello finisce nel registro dei costi, con chi l'ha fatta; il rapporto è riservato a risk_lead e admin.
+Gira in locale con Ollama (qwen2.5:7b per le risposte, bge-m3 per gli embedding): nessuna chiave a pagamento.
+
+## Come si avvia
+
+Servono **Docker Desktop** acceso e **Ollama** acceso sullo stesso PC, con i due modelli già scaricati (la prima volta, alcuni GB):
+
+```powershell
+ollama pull qwen2.5:7b
+ollama pull bge-m3
+```
+
+Poi, nella cartella del progetto:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+e nel `.env` si cambia una riga sola, con un editor:
+
+```text
+JWT_SECRET=<un segreto lungo: uv run python -c "import secrets; print(secrets.token_urlsafe(48))", oppure 48 caratteri casuali>
+```
+
+Il valore d'esempio («cambiami…») è rifiutato apposta: l'applicazione non parte e dice perché. Il resto del `.env.example` è già pronto per Ollama: `DEFAULT_MODEL=qwen2.5:7b`, `EMBEDDING_MODEL=bge-m3`, `LLM_TIMEOUT_S=120` (su CPU una risposta può superare i 20 secondi), `POSTGRES_PASSWORD=lipari` solo per questo ambiente.
+
+```powershell
+docker compose up --build -d
+```
+
+La prima volta richiede qualche minuto (immagini, dipendenze, indice dei documenti).
+
+## Come si verifica che funzioni
+
+```powershell
+docker compose ps -a
+```
+
+Attesi: `api`, `cache` e `db` in stato `(healthy)` (l'api ci arriva in circa 20 secondi); `migrate` e `seed` in stato `Exited (0)`. Il log del seed (`docker compose logs seed`) elenca 3 utenti, 2 clienti e i 10 documenti indicizzati.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\smoke.ps1
+```
+
+Lo smoke attraversa il sistema dall'esterno: sonde, login di tre ruoli, permessi sui documenti, agente, cache, rapporto dei costi. **Risultato atteso: 9 controlli su 10.** L'unico `NO` è «advice di Marco» su «ven ok?»: il documento giusto viene recuperato, ma qwen 7b risponde che non ha trovato informazioni. È un limite noto del modello locale (vedi `docs/ai-review/G10.md`), non un guasto.
+
+Utenti di prova (password `bootcamp`, solo per questo ambiente): `mbianchi` operatore, `grossi` compliance, `lverdi` risk. La documentazione dell'API è su http://localhost:8000/docs.
+
+Per fermare tutto: `docker compose stop`. Non `docker compose down -v`, che cancella anche i dati.
+
+## Per lo sviluppo e i test
+
+Serve [uv](https://docs.astral.sh/uv/). I test usano un Postgres a parte, sulla porta 5432, e non chiamano nessun modello: passano anche senza rete.
+
+```powershell
+docker compose --profile sviluppo up -d postgres
+uv sync
+uv run pytest -q              # 135 test, circa 45 s
+uv run ruff check . ; uv run mypy src tests evals scripts liparibank_mcp
+```
+
+Le giornate G1-G8 sono documentate nei README dei rami `g1-strada-2` … `g8-strada-firma-reale`; qui sotto le misure delle giornate G9 e G10.
+
 
 ## G9 — valutazioni, costi, osservabilità
 
