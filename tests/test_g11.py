@@ -488,3 +488,44 @@ async def test_l_endpoint_risponde_e_registra_il_costo() -> None:
         righe = list(await s.scalars(select(LlmCall)))
     assert [(x.endpoint, x.username) for x in righe] == [("graph", "mbianchi")]
     assert righe[0].cost_eur == Decimal("0.000150")
+
+
+# ---------------------------------------------------------------- strada 2: contare nel database
+async def test_quante_segnalazioni_le_conta_il_database_filtrato_per_ruolo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    marco = e("Operatore", "Marco Bianchi")
+    for i in range(5):
+        codice = f"S-2026-20{i}"
+        await scrivi(
+            [e("Segnalazione", codice, codice), marco],
+            [r(codice, "APERTA_DA", marco.menzione)],
+            f"segnalazione_{codice}",
+            "compliance_only",
+        )
+    # il contesto del modello si ferma a due righe: contarle darebbe 2
+    monkeypatch.setattr("src.graph_rag.repository.MAX_ARCHI", 2)
+
+    async def quante(user: UserContext) -> tuple[GraphAdviceResponse, ModelloFisso]:
+        modello = ModelloFisso("Nel contesto ci sono 2 segnalazioni.")
+        async with AsyncSessionLocal() as s:
+            servizio = GraphRagService(
+                GrafoRepository(s),
+                RetrievalService(s),
+                embedder_finto(),
+                # qwen riconosce Marco come Cliente: il nome porta comunque al suo nodo
+                EstrattoreFinto([e("Cliente", "Marco Bianchi")]),
+                modello,
+                "PROMPT",
+            )
+            return await servizio.answer(
+                "Quante segnalazioni ha aperto Marco Bianchi?", user
+            ), modello
+
+    compliance, modello = await quante(GIULIA)
+    assert "sono 5:" in compliance.answer and modello.ricevuti == []  # il modello non conta
+    assert len(compliance.fonti) == 5 and {f.tipo for f in compliance.fonti} == {"conteggio"}
+    # l'ACL vale anche per il numero: l'operatore riceve la frase di chi non ne ha
+    operatore, _ = await quante(MARCO)
+    assert operatore.answer == "Non risultano segnalazioni collegate a Marco Bianchi."
+    assert operatore.fonti == []

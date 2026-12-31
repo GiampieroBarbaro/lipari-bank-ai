@@ -6,7 +6,7 @@ from pydantic import BaseModel
 
 from src.auth.deps import UserContext
 from src.graph_rag.estrazione import Estrattore
-from src.graph_rag.repository import Arco, GrafoRepository
+from src.graph_rag.repository import Arco, Conteggio, GrafoRepository
 from src.graph_rag.resolution import chiave
 from src.llm.client import LLMProvider
 from src.llm.embedding_client import EmbeddingClient
@@ -16,10 +16,12 @@ from src.services.retrieval_service import RetrievalResult, RetrievalService
 
 MARCATORE_ARCO = re.compile(r"\[arco-(\d+)\]")
 MARCATORE_FONTE = re.compile(r"\[fonte-(\d+)\]")
+# la forma della domanda che si conta nel database: «quante segnalazioni», e niente di più largo
+QUANTE = re.compile(r"\bquante\s+segnalazioni\b", re.IGNORECASE)
 
 
 class Fonte(BaseModel):
-    tipo: str  # "arco" o "passaggio"
+    tipo: str  # "arco", "passaggio" o "conteggio"
     document_id: str
     estratto: str
 
@@ -57,6 +59,21 @@ def fonti_citate(risposta: str, archi: list[Arco], passaggi: list[RetrievalResul
     return fonti
 
 
+def nome_leggibile(chiave_nodo: str) -> str:
+    return chiave_nodo.split(":", 1)[1]
+
+
+def risposta_conteggio(c: Conteggio) -> str:
+    """La frase la scrive il codice: il numero viene dal database e nessuno lo riscrive."""
+    chi = c.nome
+    if c.totale == 0:
+        # la stessa frase per «non ce ne sono» e per «non le puoi vedere»
+        return f"Non risultano segnalazioni collegate a {chi}."
+    codici = ", ".join(nome_leggibile(s) for s, _ in c.segnalazioni)
+    altre = f", e altre {c.totale - len(c.segnalazioni)}" if c.totale > len(c.segnalazioni) else ""
+    return f"Le segnalazioni collegate a {chi} sono {c.totale}: {codici}{altre} [conteggio-1]."
+
+
 class GraphRagService:
     def __init__(
         self,
@@ -78,6 +95,26 @@ class GraphRagService:
         # 1. le entità nominate, e fra quelle quali sono nodi del grafo
         nominate, costo_domanda = await self.estrattore.nominate(domanda)
         chiavi = await self.grafo.esistenti([chiave(e) for e in nominate.entita])
+
+        # «quante segnalazioni» su una sola entità: conta il database, filtrato per ruolo, e il
+        # modello non scrive la risposta. Con due entità o nessuna si va per la strada di sempre
+        if QUANTE.search(domanda):
+            conteggi: list[Conteggio] = []
+            for k in chiavi:
+                conteggio = await self.grafo.conta_segnalazioni(k, user.role)
+                if conteggio is not None:
+                    conteggi.append(conteggio)
+            if len(conteggi) == 1:
+                return GraphAdviceResponse(
+                    answer=risposta_conteggio(conteggi[0]),
+                    fonti=[
+                        Fonte(tipo="conteggio", document_id=documento, estratto=segnalazione)
+                        for segnalazione, documento in conteggi[0].segnalazioni
+                    ],
+                    entita=chiavi,
+                    archi=0,
+                    cost_eur=float(costo_domanda),  # solo il riconoscimento: nessuna risposta
+                )
 
         # 2 e 3. il grafo e il testo sono indipendenti: si cercano insieme. Tutti e due con i
         # livelli del ruolo: il grafo non deve far vedere ciò che il recupero nasconde

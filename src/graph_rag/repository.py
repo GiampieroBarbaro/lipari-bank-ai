@@ -8,13 +8,33 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.auth.acl import visible_to
 from src.db.models import GraphEdge, GraphNode, GraphReview
 from src.graph_rag.modelli import Entita, Relazione
-from src.graph_rag.resolution import candidati, chiave
+from src.graph_rag.resolution import candidati, chiave, normalizza
 
 # Il tetto vive qui, non nei parametri di chi chiama. Tre salti bastano alla domanda più lunga
 # del corpus — dalla controparte al cliente, passando per la segnalazione e il conto — e il
 # numero si ricava dalle tue domande, non si copia
 MAX_HOP = 3
 MAX_ARCHI = 200  # il secondo presidio: anche entro tre salti, un nodo molto collegato è tanto
+
+# Le domande «quante segnalazioni» si contano qui, non nel contesto del modello: il contesto ha al
+# più MAX_ARCHI righe, il database le ha tutte. Il percorso dall'entità alle sue segnalazioni lo
+# fissa il dominio, non la distanza: entro tre salti da Marco ci sono anche le segnalazioni di
+# altri operatori sullo stesso conto o verso la stessa controparte, e non sono «sue»
+PERCORSI_CONTEGGIO: dict[str, tuple[str, ...]] = {
+    "Operatore": ("APERTA_DA",),
+    "Conto": ("RIGUARDA",),
+    "Controparte": ("VERSO",),
+    "Cliente": ("INTESTATO_A", "RIGUARDA"),  # dal cliente ai conti, dai conti alle segnalazioni
+}
+MOSTRATE = 10  # le segnalazioni contate che la risposta elenca come fonti: il numero resta intero
+
+
+@dataclass(frozen=True)
+class Conteggio:
+    entita: str  # la chiave da cui si è contato
+    nome: str  # come il testo la scrive, per la frase della risposta
+    totale: int  # le segnalazioni che il ruolo vede, tutte, senza il tetto degli archi
+    segnalazioni: list[tuple[str, str]]  # le prime MOSTRATE: (segnalazione, document_id)
 
 
 @dataclass(frozen=True)
@@ -163,6 +183,55 @@ class GrafoRepository:
         )
         return [Arco(*r) for r in righe.all()]
 
+    # Un salto, in tutte e due le direzioni, con il tipo e i livelli del ruolo. Il filtro sta su
+    # OGNI arco del percorso: un conto si raggiunge solo con un INTESTATO_A che il ruolo vede
+    SQL_VICINI = text(
+        """
+        SELECT DISTINCT CASE WHEN e.da = ANY(:da) THEN e.a ELSE e.da END AS nodo,
+               e.document_id
+        FROM graph_edges e
+        WHERE (e.da = ANY(:da) OR e.a = ANY(:da))
+          AND e.tipo = :tipo
+          AND e.visibility = ANY(:livelli)
+        """
+    )
+
+    async def conta_segnalazioni(self, chiave_entita: str, role: str) -> Conteggio | None:
+        """Quante segnalazioni sono collegate all'entità, fra quelle che il ruolo vede.
+
+        None se il tipo dell'entità non ha un percorso verso le segnalazioni. Un ruolo che non
+        vede niente riceve 0, come per un'entità senza segnalazioni: il numero stesso è un dato
+        riservato, e uno zero filtrato non dice se le segnalazioni ci sono.
+        """
+        tipo = chiave_entita.split(":", 1)[0]
+        percorso = PERCORSI_CONTEGGIO.get(tipo)
+        if percorso is None:
+            return None
+        alias = await self.alias()
+        livelli = visible_to(role)
+        frontiera = [alias.get(chiave_entita, chiave_entita)]  # dopo le unioni confermate
+        arrivo: dict[str, str] = {}
+        for passo, relazione in enumerate(percorso, start=1):
+            righe = (
+                await self.session.execute(
+                    self.SQL_VICINI, {"da": frontiera, "tipo": relazione, "livelli": livelli}
+                )
+            ).all()
+            if passo < len(percorso):
+                frontiera = sorted({nodo for nodo, _ in righe})
+                if not frontiera:
+                    break
+                continue
+            for nodo, documento in righe:
+                if nodo.startswith("Segnalazione:"):
+                    arrivo.setdefault(nodo, documento)
+        ordinate = sorted(arrivo.items())
+        canonica = alias.get(chiave_entita, chiave_entita)
+        nome = await self.session.scalar(select(GraphNode.nome).where(GraphNode.chiave == canonica))
+        return Conteggio(
+            canonica, nome or canonica.split(":", 1)[1], len(ordinate), ordinate[:MOSTRATE]
+        )
+
     async def unisci(self, chiave_vecchia: str, canonica: str) -> None:
         """Porta gli archi di un nodo su quello canonico: dopo, i cammini passano da uno solo.
 
@@ -188,10 +257,33 @@ class GrafoRepository:
         )
 
     async def esistenti(self, chiavi: list[str]) -> list[str]:
-        """Quali di queste chiavi sono nodi del grafo, dopo le unioni confermate."""
+        """Quali di queste chiavi sono nodi del grafo, dopo le unioni confermate.
+
+        Il tipo che il modello dà a un nome nella domanda è il dato meno affidabile della
+        catena: qwen chiama «Cliente» Marco Bianchi, che nel grafo è un Operatore. Una chiave
+        che non è un nodo si cerca allora per nome, in tutti i tipi, e vale solo se il nome
+        porta a UN nodo: con due candidati il tipo non si indovina, e la chiave si lascia.
+        """
         alias = await self.alias()
         canoniche = [alias.get(k, k) for k in chiavi]
-        righe = await self.session.scalars(
-            select(GraphNode.chiave).where(GraphNode.chiave.in_(canoniche))
+        trovate = set(
+            await self.session.scalars(
+                select(GraphNode.chiave).where(GraphNode.chiave.in_(canoniche))
+            )
         )
-        return list(righe)
+        nodi = list((await self.session.execute(select(GraphNode.chiave, GraphNode.nome))).all())
+        risultato: list[str] = []
+        for k in canoniche:
+            if k not in trovate:
+                nome = k.split(":", 1)[1]
+                stessi = {
+                    alias.get(c, c)
+                    for c, n in nodi
+                    if c.split(":", 1)[1] == nome or (n and normalizza(n) == nome)
+                }
+                if len(stessi) != 1:
+                    continue
+                k = stessi.pop()
+            if k not in risultato:
+                risultato.append(k)
+        return risultato

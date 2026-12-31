@@ -30,7 +30,7 @@ class GraphAdviceRequest(BaseModel):
 
 @cache
 def prompt_risposta() -> str:
-    return load_prompt("grafo_risposta_v1")
+    return load_prompt("grafo_risposta_v2")
 
 
 def get_estrattore(
