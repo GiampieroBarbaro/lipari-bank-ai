@@ -18,7 +18,18 @@ from slowapi.errors import RateLimitExceeded
 from sqlalchemy import text
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from src.api import accounts, admin, advice, agent, auth, categorize, chat, glossary, movements
+from src.api import (
+    accounts,
+    admin,
+    advice,
+    agent,
+    auth,
+    categorize,
+    chat,
+    glossary,
+    graph,
+    movements,
+)
 from src.cache import chiudi_redis, get_redis
 from src.config import settings
 from src.db.session import engine
@@ -232,6 +243,7 @@ app.include_router(advice.router)
 app.include_router(auth.router)
 app.include_router(agent.router)
 app.include_router(admin.router)
+app.include_router(graph.router)
 
 app.state.limiter = advice.limiter  # slowapi lo cerca qui
 
