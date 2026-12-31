@@ -12,7 +12,7 @@ Se uv manca: `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/in
 
 **1. Clona e installa**
 ```powershell
-git clone https://github.com/UTENTE/REPOSITORY.git lipari-bank-ai
+git clone https://github.com/GiampieroBarbaro/lipari-bank-ai/tree/g2-strada-3 lipari-bank-ai
 cd lipari-bank-ai
 uv sync --locked
 ```
