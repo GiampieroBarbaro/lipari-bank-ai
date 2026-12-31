@@ -12,7 +12,7 @@ condition.
 Servono **git**, **uv** e **Docker Desktop** avviato (`docker ps` deve rispondere).
 
 ```powershell
-git clone https://github.com/UTENTE/REPOSITORY.git lipari-bank-ai
+git clone https://github.com/GiampieroBarbaro/lipari-bank-ai/tree/g4-strada-3 lipari-bank-ai
 cd lipari-bank-ai
 git switch g4-strada-3
 uv sync --locked
