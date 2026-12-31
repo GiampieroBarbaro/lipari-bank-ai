@@ -11,7 +11,7 @@ la vicinanza perde.
 Servono **git**, **uv**, **Docker Desktop** avviato e, per i modelli, una delle due strade qui sotto.
 
 ```powershell
-git clone https://github.com/UTENTE/REPOSITORY.git lipari-bank-ai
+git clone https://github.com/GiampieroBarbaro/lipari-bank-ai/tree/g5-strada-2 lipari-bank-ai
 cd lipari-bank-ai
 git switch g5-strada-2
 uv sync --locked
