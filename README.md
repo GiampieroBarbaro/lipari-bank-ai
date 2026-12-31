@@ -10,7 +10,7 @@ filtra per il portafoglio dell'operatore che chiede.
 Servono **git**, **uv** e **Docker Desktop** avviato (`docker ps` deve rispondere).
 
 ```powershell
-git clone https://github.com/UTENTE/REPOSITORY.git lipari-bank-ai
+git clone https://github.com/GiampieroBarbaro/lipari-bank-ai/tree/g3-strada-2 lipari-bank-ai
 cd lipari-bank-ai
 uv sync --locked
 Copy-Item .env.example .env
