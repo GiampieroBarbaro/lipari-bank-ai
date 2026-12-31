@@ -20,7 +20,7 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 
 **1. Clona e installa** (Python 3.12 lo scarica uv, la versione è fissata in `.python-version`):
 ```powershell
-git clone https://github.com/UTENTE/REPOSITORY.git lipari-bank-ai
+git clone https://github.com/GiampieroBarbaro/lipari-bank-ai/tree/g1-strada-2 lipari-bank-ai
 cd lipari-bank-ai
 uv sync --locked
 ```
